@@ -51,13 +51,18 @@ Two ways, both from [athrill-device](https://github.com/hakoniwalab/athrill-devi
 In the Recipe, Athrill owns the Hakoniwa conductor with a 10 ms step (`--delta-usec 10000`) and a 100 ms max_delay
 (`--max-delay-usec 100000`), and every asset steps 10 ms: Athrill (it synchronises each time it reaches the world
 time), the real-time pacer (hakoniwa-urban-mobility's, which keeps the run at most real time) and the web bridge
-(`--delta-time-step-usec 10000`). Each asset runs on its own time: Athrill on its virtual clock, with Gazebo inside
+(`--delta-time-step-usec 10000 --disable-real-sleep`). Each asset runs on its own time: Athrill on its virtual clock, with Gazebo inside
 it stepping 500 us at a time on that clock; the pacer on the wall clock; the bridge in its 10 ms steps. The conductor
 only keeps every asset within max_delay of the world time, so these steps set how often the processes meet, not the
 physics: Athrill merely pauses its CPU at a world-time boundary, between two samples, and the flight is the same
-with any step. With a
-1 ms conductor step, a 20 ms max_delay and a 20 ms web-bridge step the run reached 0.53 times real time; with these
-values 0.81 to 0.84 (Apple M2 Pro), and the take-off and hover pass as in the headless run (2.49 to 2.51 m).
+with any step.
+
+Only the pacer sleeps on the wall clock. The web bridge sleeps 10 ms of real time after each of its steps unless it
+is started with `--disable-real-sleep`, and that sleep alone held the run to 0.80 to 0.81 times real time. Without
+it the Recipe runs at real time (1.00, the pacer's limit); without the pacer as well, at 1.70 to 1.80 times real
+time, against 1.7 to 2.2 headless, so Hakoniwa costs about a tenth (Apple M2 Pro, PX4 waiting on the ground, three
+runs each). A take-off and hover in the Recipe with these settings flew at 1.00 times real time and held 2.47 to
+2.49 m for 2.5 m.
 
 The run kit, `board/gazebo/examples/px4-x500/run.sh` of athrill-device, takes these settings:
 
@@ -77,8 +82,6 @@ The run kit, `board/gazebo/examples/px4-x500/run.sh` of athrill-device, takes th
 - **No Gazebo sensors, rendering or scene broadcaster in the loop.** Gazebo's sensor systems publish over
   gz-transport and its scene broadcaster runs in every step (it makes a 500 us step about five times slower), so
   neither is used; the viewer is the Hakoniwa one.
-- **Slower with Hakoniwa.** Headless, the run is about 2 times real time; as a Hakoniwa asset it is about 0.8 times,
-  so the pacer has nothing to hold back yet. Where the rest of the time goes is not yet known.
 - **macOS arm64** is the only platform flown so far.
 - **Repeatability** of whole runs (the same ULog bit for bit, as PX4 SIH gives, [verification.md](verification.md))
   is not yet checked with Gazebo.
