@@ -34,35 +34,144 @@ athrill-device's `pixhawk4-hakoniwa.dtb` and an overlay.
 
 ## Run it
 
-Two ways, both from [athrill-device](https://github.com/hakoniwalab/athrill-device):
+Two ways:
 
-- **Headless, with this repository's release `athrill3`.** athrill-device's
-  [`board/gazebo/README.md`](https://github.com/hakoniwalab/athrill-device/blob/main/board/gazebo/README.md)
-  is the procedure on macOS arm64: the pinned sources, the Gazebo libraries with pixi, the sensor device, this
-  repository's v0.5.0 release `athrill3` and PX4 ELF, then a take-off to 2.5 m and a hover checked by
-  `examples/px4-hakoniwa/fly.py`. QGroundControl can fly it instead: add a TCP link to `127.0.0.1:5760`.
-- **With QGroundControl and a 3D view in the browser.** The
-  [Hakoniwa Business Pack](https://github.com/hakoniwalab/hakoniwa-business-pack) Recipe
-  `athrill-pixhawk-px4-gazebo-x500-viewer` builds `athrill3` with Hakoniwa (this repository's main, JIT and tick
-  skip, against the Business Pack's Hakoniwa core) and the sensor device, then runs Athrill as the Hakoniwa asset:
-  the sensor device publishes the x500's pose, the Hakoniwa web bridge streams it, and hakoniwa-threejs-drone draws
-  it, while QGroundControl flies PX4 over TCP. The release `athrill3` has no Hakoniwa link, so this way builds its own.
+- **With QGroundControl and a 3D view in the browser** (below): a
+  [Hakoniwa Business Pack](https://github.com/hakoniwalab/hakoniwa-business-pack) Recipe,
+  `athrill-pixhawk-px4-gazebo-x500-viewer`. This is the way to start.
+- **Headless, with this repository's release `athrill3`**: athrill-device's
+  [`board/gazebo/README.md`](https://github.com/hakoniwalab/athrill-device/blob/main/board/gazebo/README.md). It
+  builds only the sensor device, takes this repository's v0.5.0 release `athrill3` and PX4 ELF, and checks a take-off
+  to 2.5 m and a hover with `examples/px4-hakoniwa/fly.py`. QGroundControl can fly it too (a TCP link to
+  `127.0.0.1:5760`), but nothing draws the vehicle.
 
-In the Recipe, Athrill owns the Hakoniwa conductor with a 10 ms step (`--delta-usec 10000`) and a 100 ms max_delay
+### With QGroundControl and a 3D view
+
+The Recipe fetches and builds everything inside the Business Pack workspace and installs nothing outside it. The
+parts of this flight are at pinned commits (this repository, athrill-device, Athrill, PX4's Gazebo models, the
+sensor adapters, the pacer, the web bridge's configuration and the viewer). The Hakoniwa core, the PDU tools and the
+web bridge program are the workspace's Foundation, built from their repositories' default branches. It builds its own `athrill3`, with Hakoniwa, JIT and tick skip: the
+release `athrill3` has no Hakoniwa link.
+
+| | Needed |
+| --- | --- |
+| Computer | Apple silicon Mac (macOS 14 or later); Linux and Windows are not supported yet |
+| Tools | Python 3.12, CMake, a C/C++ compiler (Xcode Command Line Tools), git, curl, [pixi](https://pixi.sh) (it installs gz-sim 10 and its libraries into the workspace), a browser |
+| To fly | [QGroundControl](https://qgroundcontrol.com) |
+
+Not needed: a flight controller, a GPU, `sudo`, a Gazebo installation, Docker or ROS.
+
+If you do not have pixi yet, install it (it goes into `~/.pixi/bin`, without `sudo`) and put it on the `PATH` of the
+terminal you use:
+
+```bash
+curl -fsSL https://pixi.sh/install.sh | sh
+export PATH="$HOME/.pixi/bin:$PATH"
+pixi --version
+```
+
+The installer also adds `~/.pixi/bin` to your shell's start-up file, so new terminals find it.
+
+**Set up**, in an empty directory:
+
+```bash
+git clone https://github.com/hakoniwalab/hakoniwa-business-pack.git
+cd hakoniwa-business-pack
+python3.12 tools/recipe/athrill_pixhawk.py configure px4-gazebo
+python3.12 tools/recipe/athrill_pixhawk.py fetch px4-gazebo
+python3.12 tools/recipe/athrill_pixhawk.py build px4-gazebo
+python3.12 tools/recipe/athrill_pixhawk.py prepare px4-gazebo
+```
+
+- `configure` builds the Business Pack Foundation (the Hakoniwa core) and clones the parts next to
+  `hakoniwa-business-pack`.
+- `fetch` downloads this repository's PX4 ELF (v0.5.0 release) and checks its SHA-256.
+- `build` makes the pixi environment with gz-sim, then builds `athrill3` and the Gazebo sensor device.
+- `prepare` boots PX4 once to store the x500's parameters (a minute or two).
+
+From an empty directory this took about 9 minutes on an Apple M2 Pro (`configure` 6.7 minutes, most of it the first
+Foundation build; `fetch` 10 s; `build` 33 s; `prepare` 72 s) and 3.2 GB of disk.
+
+**Fly.** Three terminals, all in `hakoniwa-business-pack`:
+
+1. Start it. Athrill, PX4, Gazebo, the pacer, the web bridge and the viewer start in the background, and the command
+   prints where to look:
+
+   ```bash
+   python3.12 tools/recipe/athrill_pixhawk.py start px4-gazebo
+   ```
+
+2. Follow PX4's console and the x500's state: a `GZ` line every 0.1 s of simulation time with the time, position
+   (x north, y west, z up, m), velocity, attitude and rotor speeds:
+
+   ```bash
+   tail -f work/recipes/athrill-pixhawk-px4-gazebo-x500-viewer/logs/athrill.out
+   ```
+
+3. Follow the speed (below):
+
+   ```bash
+   tail -f work/recipes/athrill-pixhawk-px4-gazebo-x500-viewer/logs/pacer.out
+   ```
+
+Then:
+
+- **Browser:** open the viewer address that `start` printed
+  (`http://127.0.0.1:8000/index.html?viewerConfigPath=/config/viewer-config-disturb-x500.json`) and press
+  **Connect**. The x500 stands on the ground.
+- **QGroundControl:** in Application Settings, Comm Links, add a TCP link to `127.0.0.1` port `5760` and connect.
+  When PX4 is ready, take off, then send it to points on the map. The browser and the `GZ` lines follow the flight.
+
+Stop everything with:
+
+```bash
+python3.12 tools/recipe/athrill_pixhawk.py stop px4-gazebo
+```
+
+The run's files stay in `work/recipes/athrill-pixhawk-px4-gazebo-x500-viewer`: `logs/`, the PX4 parameters and SD
+card, and Gazebo's own log of the world (`gz-log/`, for playback in Gazebo).
+
+### How fast it runs
+
+The pacer prints a line every 2 s of wall time:
+
+```text
+[pacer] wall=58.2s sim=58.3s rtf=1.001 idle=100%
+```
+
+- `rtf` is the simulation time over the wall time since the start, so `1.000` is real time.
+- `idle` is the share of the last 2 s the pacer spent waiting for the wall clock. A high `idle` means the simulation
+  could run faster and the pacer holds it back to real time; near `0%` with `rtf` below 1 means the simulation is the
+  limit.
+
+Measured on an Apple M2 Pro, with PX4 waiting on the ground (simulation time over 20 s of wall time, three runs
+each):
+
+| Run | Times real time |
+| --- | --- |
+| Headless (athrill-device's procedure, no Hakoniwa) | 1.7 to 2.2 |
+| This Recipe | 1.00 (the pacer's limit; `idle` about 100%) |
+| This Recipe without the pacer | 1.70 to 1.80 |
+| This Recipe with the web bridge sleeping on the wall clock (without `--disable-real-sleep`) | 0.80 to 0.81 |
+
+So Hakoniwa costs about a tenth of the speed, and the Recipe keeps the flight at real time for QGroundControl. A
+take-off and hover in the Recipe flew at 1.00 times real time and held 2.47 to 2.49 m for 2.5 m.
+
+### How the Recipe keeps time
+
+Athrill owns the Hakoniwa conductor with a 10 ms step (`--delta-usec 10000`) and a 100 ms max_delay
 (`--max-delay-usec 100000`), and every asset steps 10 ms: Athrill (it synchronises each time it reaches the world
 time), the real-time pacer (hakoniwa-urban-mobility's, which keeps the run at most real time) and the web bridge
-(`--delta-time-step-usec 10000 --disable-real-sleep`). Each asset runs on its own time: Athrill on its virtual clock, with Gazebo inside
-it stepping 500 us at a time on that clock; the pacer on the wall clock; the bridge in its 10 ms steps. The conductor
-only keeps every asset within max_delay of the world time, so these steps set how often the processes meet, not the
-physics: Athrill merely pauses its CPU at a world-time boundary, between two samples, and the flight is the same
-with any step.
+(`--delta-time-step-usec 10000 --disable-real-sleep`). Each asset runs on its own time: Athrill on its virtual
+clock, with Gazebo inside it stepping 500 us at a time on that clock; the pacer on the wall clock; the bridge in its
+10 ms steps. The conductor only keeps every asset within max_delay of the world time, so these steps set how often
+the processes meet, not the physics: Athrill merely pauses its CPU at a world-time boundary, between two samples,
+and the flight is the same with any step.
 
 Only the pacer sleeps on the wall clock. The web bridge sleeps 10 ms of real time after each of its steps unless it
-is started with `--disable-real-sleep`, and that sleep alone held the run to 0.80 to 0.81 times real time. Without
-it the Recipe runs at real time (1.00, the pacer's limit); without the pacer as well, at 1.70 to 1.80 times real
-time, against 1.7 to 2.2 headless, so Hakoniwa costs about a tenth (Apple M2 Pro, PX4 waiting on the ground, three
-runs each). A take-off and hover in the Recipe with these settings flew at 1.00 times real time and held 2.47 to
-2.49 m for 2.5 m.
+is started with `--disable-real-sleep`; that sleep alone held the run to 0.8 times real time.
+
+### The run kit
 
 The run kit, `board/gazebo/examples/px4-x500/run.sh` of athrill-device, takes these settings:
 
