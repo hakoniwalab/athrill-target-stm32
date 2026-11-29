@@ -89,6 +89,9 @@ python3.12 tools/recipe/athrill_pixhawk.py prepare px4-gazebo
 - `build` makes the pixi environment with gz-sim, then builds `athrill3` and the Gazebo sensor device.
 - `prepare` boots PX4 once to store the x500's parameters (a minute or two).
 
+From an empty directory this took about 9 minutes on an Apple M2 Pro (`configure` 6.7 minutes, most of it the first
+Foundation build; `fetch` 10 s; `build` 33 s; `prepare` 72 s) and 3.2 GB of disk.
+
 **Fly.** Three terminals, all in `hakoniwa-business-pack`:
 
 1. Start it. Athrill, PX4, Gazebo, the pacer, the web bridge and the viewer start in the background, and the command
