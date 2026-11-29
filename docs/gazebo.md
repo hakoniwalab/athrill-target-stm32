@@ -47,9 +47,10 @@ Two ways:
 
 ### With QGroundControl and a 3D view
 
-The Recipe fetches and builds everything inside the Business Pack workspace, at pinned commits (this repository,
-athrill-device, Athrill, PX4's Gazebo models, the Hakoniwa core as the workspace's Foundation, the web bridge and the
-viewer), and installs nothing outside it. It builds its own `athrill3`, with Hakoniwa, JIT and tick skip: the
+The Recipe fetches and builds everything inside the Business Pack workspace and installs nothing outside it. The
+parts of this flight are at pinned commits (this repository, athrill-device, Athrill, PX4's Gazebo models, the
+sensor adapters, the pacer, the web bridge's configuration and the viewer). The Hakoniwa core, the PDU tools and the
+web bridge program are the workspace's Foundation, built from their repositories' default branches. It builds its own `athrill3`, with Hakoniwa, JIT and tick skip: the
 release `athrill3` has no Hakoniwa link.
 
 | | Needed |
