@@ -159,6 +159,10 @@ in Athrill Studio with the free edition of Hakoniwa Drone. The sensor
 device and both links are in athrill-device
 ([in-process aircraft](https://github.com/hakoniwalab/athrill-device/blob/main/docs/in-process-aircraft.md)).
 
+**Gazebo.** The same stock PX4 ELF also flies PX4's own Gazebo x500: gz-sim runs inside the Athrill process and is
+stepped by Athrill's virtual time, with no gz-transport and no ROS on the control path; QGroundControl flies it and a
+browser shows it ([docs/gazebo.md](docs/gazebo.md)).
+
 **DShot ESCs.** The motors can also run on DShot600 through emulated ESCs, with their KISS telemetry and a motor that
 stops on schedule or from a browser: PX4 detects the failure from the telemetry and the x500 falls. The firmware's
 own DShot driver runs unchanged, the timer DMA burst included ([docs/dshot.md](docs/dshot.md)).
