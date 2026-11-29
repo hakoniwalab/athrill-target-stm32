@@ -55,8 +55,8 @@ release `athrill3` has no Hakoniwa link.
 
 | | Needed |
 | --- | --- |
-| Computer | Apple silicon Mac (macOS 14 or later); Linux and Windows are not supported yet |
-| Tools | Python 3.12, CMake, a C/C++ compiler (Xcode Command Line Tools), git, curl, [pixi](https://pixi.sh) (it installs gz-sim 10 and its libraries into the workspace), a browser |
+| Computer | Apple silicon Mac (macOS 14 or later), or Windows 11 with WSL2 (Ubuntu 24.04, x86_64) |
+| Tools | Python 3.12, CMake, a C/C++ compiler (Xcode Command Line Tools on the Mac, `build-essential` on Ubuntu), git, curl, [pixi](https://pixi.sh) (it installs gz-sim 10 and its libraries into the workspace), a browser |
 | To fly | [QGroundControl](https://qgroundcontrol.com) |
 
 Not needed: a flight controller, a GPU, `sudo`, a Gazebo installation, Docker or ROS.
@@ -90,7 +90,9 @@ python3.12 tools/recipe/athrill_pixhawk.py prepare px4-gazebo
 - `prepare` boots PX4 once to store the x500's parameters (a minute or two).
 
 From an empty directory this took about 9 minutes on an Apple M2 Pro (`configure` 6.7 minutes, most of it the first
-Foundation build; `fetch` 10 s; `build` 33 s; `prepare` 72 s) and 3.2 GB of disk.
+Foundation build; `fetch` 10 s; `build` 33 s; `prepare` 72 s) and 3.2 GB of disk. On WSL2 (Ubuntu 24.04 on an
+x86_64 PC) it took 10 to 15 minutes (`configure` 535 to 793 s, the Foundation build varies; `build` 45 to 103 s;
+`prepare` 34 s) and 3.9 GB.
 
 **Fly.** Three terminals, all in `hakoniwa-business-pack`:
 
@@ -131,6 +133,13 @@ python3.12 tools/recipe/athrill_pixhawk.py stop px4-gazebo
 The run's files stay in `work/recipes/athrill-pixhawk-px4-gazebo-x500-viewer`: `logs/`, the PX4 parameters and SD
 card, and Gazebo's own log of the world (`gz-log/`, for playback in Gazebo).
 
+`logs/web_bridge.err` shows `[monitor][error] runtime init failed: mux open error=8`: the web bridge's on-demand
+monitor has no configuration in this Recipe. The 3D view does not use it.
+
+**On WSL2**, run every command in the Ubuntu terminal. The WSL2 doc test checked the viewer address with `curl` and
+flew with athrill-target-stm32's `fly.py` inside Ubuntu; a browser and QGroundControl on the Windows side, reaching
+`127.0.0.1:8000` and `127.0.0.1:5760` through WSL2, are not yet checked.
+
 ### How fast it runs
 
 The pacer prints a line every 2 s of wall time:
@@ -156,6 +165,11 @@ each):
 
 So Hakoniwa costs about a tenth of the speed, and the Recipe keeps the flight at real time for QGroundControl. A
 take-off and hover in the Recipe flew at 1.00 times real time and held 2.47 to 2.49 m for 2.5 m.
+
+On the WSL2 PC of the doc test (take-off and hover with `fly.py`, one run each), the headless run went 0.93 times
+real time and the Recipe 0.64, with the pacer's `idle` at 0 to 1%: that PC flies the Recipe below real time, and
+the flight still holds 2.49 to 2.51 m. Where the Recipe's extra third goes on WSL2 is not yet known (on the Mac it
+is a tenth).
 
 ### How the Recipe keeps time
 
@@ -191,6 +205,7 @@ The run kit, `board/gazebo/examples/px4-x500/run.sh` of athrill-device, takes th
 - **No Gazebo sensors, rendering or scene broadcaster in the loop.** Gazebo's sensor systems publish over
   gz-transport and its scene broadcaster runs in every step (it makes a 500 us step about five times slower), so
   neither is used; the viewer is the Hakoniwa one.
-- **macOS arm64** is the only platform flown so far.
+- **Platforms.** Flown on macOS arm64 and on WSL2 (Ubuntu 24.04, x86_64); Linux outside WSL2 and Windows without
+  WSL2 are not tried.
 - **Repeatability** of whole runs (the same ULog bit for bit, as PX4 SIH gives, [verification.md](verification.md))
   is not yet checked with Gazebo.
