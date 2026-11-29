@@ -51,8 +51,11 @@ Two ways, both from [athrill-device](https://github.com/hakoniwalab/athrill-devi
 In the Recipe, Athrill owns the Hakoniwa conductor with a 10 ms step (`--delta-usec 10000`) and a 100 ms max_delay
 (`--max-delay-usec 100000`), and every asset steps 10 ms: Athrill (it synchronises each time it reaches the world
 time), the real-time pacer (hakoniwa-urban-mobility's, which keeps the run at most real time) and the web bridge
-(`--delta-time-step-usec 10000`). These steps are only how often the processes meet: Gazebo keeps its 500 us
-physics step on Athrill's virtual time, 20 steps per 10 ms, so the flight's physics does not depend on them. With a
+(`--delta-time-step-usec 10000`). Each asset runs on its own time: Athrill on its virtual clock, with Gazebo inside
+it stepping 500 us at a time on that clock; the pacer on the wall clock; the bridge in its 10 ms steps. The conductor
+only keeps every asset within max_delay of the world time, so these steps set how often the processes meet, not the
+physics: Athrill merely pauses its CPU at a world-time boundary, between two samples, and the flight is the same
+with any step. With a
 1 ms conductor step, a 20 ms max_delay and a 20 ms web-bridge step the run reached 0.53 times real time; with these
 values 0.81 to 0.84 (Apple M2 Pro), and the take-off and hover pass as in the headless run (2.49 to 2.51 m).
 
