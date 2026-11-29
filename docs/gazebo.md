@@ -34,10 +34,10 @@ athrill-device's `pixhawk4-hakoniwa.dtb` and an overlay.
 
 ## Run it
 
-Two ways, both from [athrill-device](https://github.com/hakoniwalab/athrill-device) (branch `feat/gazebo-link`):
+Two ways, both from [athrill-device](https://github.com/hakoniwalab/athrill-device):
 
 - **Headless, with this repository's release `athrill3`.** athrill-device's
-  [`board/gazebo/README.md`](https://github.com/hakoniwalab/athrill-device/blob/feat/gazebo-link/board/gazebo/README.md)
+  [`board/gazebo/README.md`](https://github.com/hakoniwalab/athrill-device/blob/main/board/gazebo/README.md)
   is the procedure on macOS arm64: the pinned sources, the Gazebo libraries with pixi, the sensor device, this
   repository's v0.5.0 release `athrill3` and PX4 ELF, then a take-off to 2.5 m and a hover checked by
   `examples/px4-hakoniwa/fly.py`. QGroundControl can fly it instead: add a TCP link to `127.0.0.1:5760`.
