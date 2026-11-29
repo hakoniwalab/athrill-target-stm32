@@ -60,6 +60,17 @@ release `athrill3` has no Hakoniwa link.
 
 Not needed: a flight controller, a GPU, `sudo`, a Gazebo installation, Docker or ROS.
 
+If you do not have pixi yet, install it (it goes into `~/.pixi/bin`, without `sudo`) and put it on the `PATH` of the
+terminal you use:
+
+```bash
+curl -fsSL https://pixi.sh/install.sh | sh
+export PATH="$HOME/.pixi/bin:$PATH"
+pixi --version
+```
+
+The installer also adds `~/.pixi/bin` to your shell's start-up file, so new terminals find it.
+
 **Set up**, in an empty directory:
 
 ```bash
