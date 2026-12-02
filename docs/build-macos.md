@@ -55,7 +55,8 @@ until then `python3` is the one you installed.
 
 ## 3. Check, plan and build
 
-`doctor` compares what the Recipe needs with what is there. On a new folder every item is `MISSING`:
+`doctor` compares what the Recipe needs with what is there. On a new folder the items are `MISSING` and it exits
+with status 1:
 
 ```sh
 python3 tools/workspace.py run -- python3 tools/recipe.py doctor --recipe recipes/examples/athrill-stm32-build.yaml
@@ -120,10 +121,12 @@ Run the smoke test again yourself:
 cd work/foundation/install
 ./bin/athrill3 -c1 -m share/athrill-target-stm32/smoke/memory.txt \
   -d share/athrill-target-stm32/smoke/test-hello-config.txt \
-  -t 100000 share/athrill-target-stm32/smoke/hello.elf | grep -v TICK
+  -t 100000 share/athrill-target-stm32/smoke/hello.elf 2>&1 | grep -E "Hello|EXIT"
 ```
 
-It prints `Hello, Athrill STM32!` and `EXIT for timeout(100000).`, and exits with status 1 (the clock limit).
+It prints `Hello, Athrill STM32!` and `EXIT for timeout(100000).`; `athrill3` itself exits with status 1 (the clock
+limit). Without the `grep`, `athrill3` also prints how it loaded the ELF and the board's device and tick tables
+(about 160 lines, most on the error output): they are expected.
 
 `-m` is the memory map, `-d` the device configuration (it names the board's Devicetree), `-t` the clock limit, and the
 last argument the firmware ELF.
@@ -138,10 +141,10 @@ configuration asks for them. Make a copy of the smoke configuration with the two
 cp share/athrill-target-stm32/smoke/test-hello-config.txt hello-fast.txt
 printf 'DEVICE_CONFIG_STM32_JIT 1\nDEVICE_CONFIG_DEVICE_TICK_SKIP 1\n' >> hello-fast.txt
 ./bin/athrill3 -c1 -m share/athrill-target-stm32/smoke/memory.txt -d hello-fast.txt \
-  -t 100000 share/athrill-target-stm32/smoke/hello.elf | grep -v TICK
+  -t 100000 share/athrill-target-stm32/smoke/hello.elf 2>&1 | grep -E "Hello|EXIT|JIT on|tick skipping"
 ```
 
-The output is the same, with `INFO` lines from the JIT added. Add the same two lines to the configuration of your own
+The same two lines, after `INFO: device tick skipping on ...` and `INFO: STM32 JIT on (experiment)`. Add the same two lines to the configuration of your own
 runs (PX4, Zephyr) to make them faster; the results stay the same
 ([Bit-identical, and checked](../README.md#bit-identical-and-checked)).
 
