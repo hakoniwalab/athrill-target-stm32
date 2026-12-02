@@ -8,14 +8,14 @@ was built. Nothing is installed outside that folder and the vcpkg folder you cre
 
 The first build takes about 5 to 10 minutes, most of it vcpkg building libyaml and the build itself.
 
-All commands are for PowerShell. Administrator rights are not needed.
+All commands are for PowerShell. Administrator rights are not needed. PowerShell 7 is recommended: Windows PowerShell
+5.1 shows warnings and git's progress lines in red, as if they were errors; they are harmless.
 
 ## 1. What you need
 
 - Windows 11 on x64
-- Visual Studio 2022 (or its Build Tools) with the **Desktop development with C++** workload. It brings the MSVC
-  compiler, CMake and Ninja.
-- Python 3.12 or later (3.14 recommended), Ruby 3, CMake and Git
+- Visual Studio 2022 (or its Build Tools) with the **Desktop development with C++** workload, for the MSVC compiler
+- Python 3.12 or later (3.14 recommended), Ruby 3, CMake, Ninja and Git
 - vcpkg, cloned by you (below). vcpkg builds libyaml and pkgconf for Athrill.
 
 Install the workload with the Visual Studio Installer. Install the rest with winget (skip the ones you already have):
@@ -24,6 +24,7 @@ Install the workload with the Visual Studio Installer. Install the rest with win
 winget install --id Python.Python.3.14 -e
 winget install --id RubyInstallerTeam.Ruby.3.3 -e
 winget install --id Kitware.CMake -e
+winget install --id Ninja-build.Ninja -e
 winget install --id Git.Git -e
 ```
 
@@ -34,6 +35,7 @@ winget install --id Git.Git -e
 py -3 --version
 ruby --version
 cmake --version
+ninja --version
 git --version
 ```
 
@@ -70,7 +72,8 @@ py -3 tools\foundation.py toolchain --recipe-id athrill-stm32-build --vcpkg-root
 `tools\workspace.py run --` runs each command inside the Business Pack workspace, with its paths. The first
 `configure` creates the workspace's own Python; until then `py -3` is the one you installed.
 
-`doctor` compares what the Recipe needs with what is there. On a new folder every item is `MISSING`:
+`doctor` compares what the Recipe needs with what is there. On a new folder the items are `MISSING` (the vcpkg
+registration of step 3 already shows `SATISFIED`) and it exits with status 1:
 
 ```powershell
 py -3 tools\workspace.py run -- py -3 tools\recipe.py doctor --recipe recipes\examples\athrill-stm32-build.yaml
@@ -116,7 +119,7 @@ Everything is under the workspace's install folder, `work\foundation\install`:
 
 | Path | What it is |
 | --- | --- |
-| `bin\athrill3.exe` | the emulator, linked statically against libyaml (no extra DLLs) |
+| `bin\athrill3.exe` | the emulator, linked statically against libyaml and the C runtime: it needs no Visual C++ Redistributable |
 | `share\athrill-target-stm32\smoke\` | the smoke test: `hello.elf`, its memory map, the Pixhawk 4 Devicetree and the configuration |
 | `share\hakoniwa\receipts\athrill-target-stm32.yaml` | the Receipt: the commit of each source, the platform and the enabled features |
 
@@ -137,10 +140,12 @@ Run the smoke test again yourself:
 Set-Location work\foundation\install
 .\bin\athrill3.exe -c1 -m share\athrill-target-stm32\smoke\memory.txt `
   -d share\athrill-target-stm32\smoke\test-hello-config.txt `
-  -t 100000 share\athrill-target-stm32\smoke\hello.elf | Select-String -NotMatch TICK
+  -t 100000 share\athrill-target-stm32\smoke\hello.elf 2>&1 | Select-String "Hello|EXIT"
 ```
 
-It prints `Hello, Athrill STM32!` and `EXIT for timeout(100000).`. `$LASTEXITCODE` is 1 (the clock limit).
+It prints `Hello, Athrill STM32!` and `EXIT for timeout(100000).`. `$LASTEXITCODE` is 1 (the clock limit). Without
+`Select-String`, `athrill3.exe` also prints how it loaded the ELF and the board's device and tick tables (about 160
+lines, most on the error output): they are expected.
 
 `-m` is the memory map, `-d` the device configuration (it names the board's Devicetree), `-t` the clock limit, and the
 last argument the firmware ELF. Paths in a device configuration may be Windows paths (`C:\...` or `C:/...`).
@@ -155,10 +160,10 @@ configuration asks for them. Make a copy of the smoke configuration with the two
 Copy-Item share\athrill-target-stm32\smoke\test-hello-config.txt hello-fast.txt
 Add-Content hello-fast.txt "DEVICE_CONFIG_STM32_JIT 1", "DEVICE_CONFIG_DEVICE_TICK_SKIP 1"
 .\bin\athrill3.exe -c1 -m share\athrill-target-stm32\smoke\memory.txt -d hello-fast.txt `
-  -t 100000 share\athrill-target-stm32\smoke\hello.elf | Select-String -NotMatch TICK
+  -t 100000 share\athrill-target-stm32\smoke\hello.elf 2>&1 | Select-String "Hello|EXIT|JIT on|tick skipping"
 ```
 
-The output is the same, with `INFO` lines from the JIT added. Add the same two lines to the configuration of your own
+The same two lines, after `INFO: device tick skipping on ...` and `INFO: STM32 JIT on (experiment)`. Add the same two lines to the configuration of your own
 runs (PX4, Zephyr) to make them faster; the results stay the same
 ([Bit-identical, and checked](../README.md#bit-identical-and-checked)).
 
