@@ -43,6 +43,11 @@ if [ ! -f "$DTB" ]; then
 	echo "no $DTB: clone hakoniwalab/athrill-device next to this repository or set ATHRILL_DEVICE_DIR" >&2
 	exit 1
 fi
+# Git Bash on Windows: the native athrill3 reads C:/... paths, not /c/...
+if command -v cygpath > /dev/null 2>&1; then
+	DTB=$(cygpath -m "$DTB")
+	DEVICE=$(cygpath -m "$DEVICE")
+fi
 # The board from its Devicetree, with the Hakoniwa sensor device as its plugin.
 dt_config() {	# configuration -> configuration for this run
 	{ grep -v -e '^DEVICE_CONFIG_DEVICE_TREE ' -e '^DEVICE_CONFIG_DEVICE_PLUGIN_0 ' "$1"
