@@ -6,8 +6,8 @@
 #   hakoniwa-drone-core   the Hakoniwa Drone release the Hakoniwa docs use
 athrill-target-stm32 v1.0.0
 zephyr-samples v0.3.0
-athrill 28caf68a5428182fb99300714ed373e4a8d8fcdf
+athrill f9ecc3642bba7dc18008684eb16a4f64c6fb3d3c
 athrill-arm-common fbfc3c9062afe6fcc51efa83b545dd11a6eb3e1d
-athrill-device 53ff72b26b0f086ee3ca18ab9f4b38f9d6fbbb56
+athrill-device a4134eac198d4a4a9a9234765ebaf74869c1af8f
 sljit 23d64b71b8f5fa51d774a01459770f7e1b68d371
 hakoniwa-drone-core v5.2.0
