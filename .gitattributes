@@ -1,0 +1,4 @@
+# Shell scripts and the files the tests compare byte for byte keep LF in every
+# checkout, a Windows one included (sh stops at a CR).
+*.sh text eol=lf
+test/insn/*.expected text eol=lf
