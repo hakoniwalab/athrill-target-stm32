@@ -48,11 +48,13 @@ MINGW64*-x86_64|MSYS*-x86_64) PLATFORM=windows-x64; DESC="Windows x64 (Windows 1
 	rm -f "$W/.vsdevcmd.env"
 	# /MT (CMakeLists.txt) and vcpkg's static libyaml: athrill3.exe needs only system DLLs.
 	EXTRA="-G Ninja -DCMAKE_TOOLCHAIN_FILE=$(cygpath -m "$VCPKG_ROOT")/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static"
+	# athrill-device looks for libyaml.a; vcpkg's static libyaml is yaml.lib.
+	YAML_STATIC="-DATHRILL_DEVICE_YAML_STATIC=$(cygpath -m "$T")/build-release-$PLATFORM/vcpkg_installed/x64-windows-static/lib/yaml.lib"
 	YAML_LICENSE= ;;	# from the build's vcpkg_installed, below
 *) echo "unsupported host $(uname -s)-$(uname -m)" >&2; exit 1 ;;
 esac
 EXE=
-[ "$PLATFORM" = windows-x64 ] && EXE=.exe
+[ "$PLATFORM" = windows-x64 ] && EXE=.exe || true
 
 checkout() {	# <dir> <url> <commit>
 	[ -d "$W/$1" ] || git clone -q "$2" "$W/$1"
@@ -68,7 +70,7 @@ B=$T/build-release-$PLATFORM
 rm -rf "$B"
 # shellcheck disable=SC2086
 cmake -S "$T" -B "$B" -DCMAKE_BUILD_TYPE=Release -DATHRILL_DEVICE_STATIC_YAML=ON \
-	-DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON $EXTRA
+	-DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON $EXTRA ${YAML_STATIC:-}
 cmake --build "$B" --parallel
 # The release needs every test: ctest's exit status decides (a "99% tests passed" line is a failure).
 if ! (cd "$B" && ctest --output-on-failure > ctest.log 2>&1); then
