@@ -1,6 +1,14 @@
 cmake_minimum_required(VERSION 3.16)
 project(athrill3 VERSION 0.1.0 LANGUAGES C CXX)
 
+# MSVC: link the C runtime statically (/MT), so athrill3.exe needs no VC++
+# redistributable. Set before any target, it covers the athrill and
+# athrill-device targets too, and matches vcpkg's x64-windows-static libyaml.
+# (CMP0091 is NEW with cmake_minimum_required 3.15 or later.)
+if(MSVC)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 # The Athrill sources are C11 with GNU extensions. GCC 15 defaults to C23, where
 # bool is a keyword and std_types.h's typedef no longer compiles.
 set(CMAKE_C_STANDARD 11)
