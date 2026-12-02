@@ -16,5 +16,10 @@ athrill_device_dir() {
 }
 
 board_dtb() {	# board, name -> path of the DTB
-	echo "$(athrill_device_dir)/boards/$1/$2.dtb"
+	# Git Bash on Windows: the native athrill3 reads C:/... paths, not /c/...
+	if command -v cygpath > /dev/null 2>&1; then
+		cygpath -m "$(athrill_device_dir)/boards/$1/$2.dtb"
+	else
+		echo "$(athrill_device_dir)/boards/$1/$2.dtb"
+	fi
 }
