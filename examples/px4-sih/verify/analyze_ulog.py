@@ -113,10 +113,16 @@ def main():
     in_arm = est["timestamp"] >= t_arm
     r.check("ekf2 faults", np.all(est["filter_fault_flags"] == 0),
             f"filter_fault_flags always 0: {np.all(est['filter_fault_flags'] == 0)}")
-    # NaN: that source is not fused at that time
-    ratios = {k: float(np.nanmax(est[f"{k}_test_ratio"][in_arm])) for k in ("pos", "vel", "hgt", "hdg")}
-    r.check("ekf2 innovations", all(v < 1.0 for v in ratios.values()),
-            "max test ratios while armed: " + ", ".join(f"{k} {v:.2f}" for k, v in ratios.items()))
+    # NaN: that source is not fused at that time. A source never fused while armed (all NaN, for example
+    # the heading with EKF2_MAG_TYPE 6, magnetometer for the initial heading only) is reported, not judged.
+    ratios = {}
+    for k in ("pos", "vel", "hgt", "hdg"):
+        v = est[f"{k}_test_ratio"][in_arm]
+        ratios[k] = float(np.nanmax(v)) if np.any(np.isfinite(v)) else None
+    fused = {k: v for k, v in ratios.items() if v is not None}
+    r.check("ekf2 innovations", len(fused) > 0 and all(v < 1.0 for v in fused.values()),
+            "max test ratios while armed: "
+            + ", ".join(f"{k} {v:.2f}" if v is not None else f"{k} not fused" for k, v in ratios.items()))
     lpos = topic(u, "vehicle_local_position")
     truth = topic(u, "vehicle_local_position_groundtruth")
     if truth is not None:
