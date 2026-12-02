@@ -20,4 +20,6 @@ paths:
   athrill_arm_common_root: ../athrill-arm-common
   athrill_device_root: ../athrill-device
   sljit_root: ../sljit
-  vcpkg_root: C:\project\vcpkg
+  # Windows only. Empty: VCPKG_ROOT, then a vcpkg checkout next to this repository.
+  # The Business Pack passes its registered vcpkg in the manifest it writes.
+  vcpkg_root: ""

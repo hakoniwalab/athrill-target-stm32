@@ -204,7 +204,7 @@ def _resolve_path(value: str, repo_root: Path) -> Path:
 def _find_vcpkg_root(cfg: Mapping[str, Any], repo_root: Path) -> Path | None:
     candidates = [cfg["paths"]["vcpkg_root"], os.environ.get("VCPKG_ROOT", "")]
     if sys.platform == "win32":
-        candidates += [r"C:\project\vcpkg", str(repo_root.parent / "vcpkg")]
+        candidates.append(str(repo_root.parent / "vcpkg"))
     for value in candidates:
         if not value:
             continue
