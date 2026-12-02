@@ -2,6 +2,7 @@
 """Tests for get-sd-file.py using FAT32 images built by this test."""
 
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -246,6 +247,7 @@ class GetSdFileTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("not a FAT32 image", result.stderr)
 
+    @unittest.skipIf(shutil.which("sh") is None, "make-sd-image.sh needs sh")
     def test_image_from_make_script_and_put_script(self):
         image = self.directory / "real-blank.img"
         payload = self.directory / "payload.bin"

@@ -99,7 +99,7 @@ runs use copies of the same F-RAM and SD images and run in parallel for
 16 billion virtual clocks (74 s). Two use the default fast mode and one
 uses strict mode (Arm pseudo-code only; the host FPU, the JIT and tick
 skip off). To enable the JIT and tick skip in the fast runs, append the two
-[device configuration lines](../README.md#build-from-source) directly to
+[device configuration lines](build-manual.md) directly to
 `athrill-target-stm32/examples/px4-sih/device_config.txt`.
 
 The script prints the comparison as it goes. With `--step-a` it ends like

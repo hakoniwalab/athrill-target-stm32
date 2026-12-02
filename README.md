@@ -229,7 +229,7 @@ differential test runs the interpreter and the JIT side by side on the same stat
 every call ([test/cpu/test_stm32_jit_diff.c](test/cpu/test_stm32_jit_diff.c)).
 
 The release's `athrill3` has both built in. They are off by default; a run turns them on with two lines in its
-device configuration ([Build from source](#build-from-source) ends with them).
+device configuration ([Turn on the JIT and tick skip](docs/build-macos.md#6-turn-on-the-jit-and-tick-skip)).
 
 The JIT is an experiment. It is tested on Apple silicon and on x86_64 Linux (WSL2, Ubuntu 24.04): there too the PX4
 bench and the SIH flight give the same instruction count, console, F-RAM and SD card image with it as without it
@@ -267,79 +267,20 @@ the SIH scenario with the JIT and tick skip is in [Faster](#faster-a-block-jit-a
 backtrace, registers (FPU included) and memory, from GDB, LLDB or VS Code. [docs/debugging.md](docs/debugging.md)
 has the steps.
 
-## Build from source
+## Build
 
-Place five repositories side by side, at the commits of [versions.txt](versions.txt) (the ones the release and the
-CI build from):
+Build `athrill3` with the [Hakoniwa Business Pack](https://github.com/hakoniwalab/hakoniwa-business-pack) Recipe
+`athrill-stm32-build`. It fetches every source at a pinned commit, builds with the JIT and tick skip, runs a
+bare-metal smoke test and installs into the Business Pack workspace, with a Receipt of what was built:
 
-```sh
-git clone https://github.com/hakoniwalab/athrill-target-stm32.git
-. athrill-target-stm32/tools/versions.sh
-git clone https://github.com/toppers/athrill.git
-git -C athrill checkout -q "$ATHRILL_COMMIT"
-git clone https://github.com/hakoniwalab/athrill-arm-common.git
-git -C athrill-arm-common checkout -q "$ATHRILL_ARM_COMMON_COMMIT"
-git clone https://github.com/hakoniwalab/athrill-device.git
-git -C athrill-device checkout -q "$ATHRILL_DEVICE_COMMIT"
-git clone https://github.com/zherczeg/sljit.git
-git -C sljit checkout -q "$SLJIT_COMMIT"
-cd athrill-target-stm32
+| Host | Guide |
+| --- | --- |
+| macOS 14 or later, Apple silicon | [docs/build-macos.md](docs/build-macos.md) |
+| Ubuntu 24.04, x86_64 or arm64 (also WSL2) | [docs/build-linux.md](docs/build-linux.md) |
+| Windows 11 x64, native with MSVC (no WSL2) | [docs/build-windows.md](docs/build-windows.md) |
 
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-(cd build && ctest --output-on-failure)
-```
-
-A bare-metal smoke test, with the configuration the build writes (`test/hello/device_config.txt` and the
-Pixhawk 4 Devicetree, for its USART3):
-
-```sh
-./build/athrill3 -c1 -m test/hello/memory.txt -d build/test-hello-config.txt -t 100000 test/hello/hello.elf
-```
-
-It prints `Hello, Athrill STM32!` and stops at its clock limit (`EXIT for timeout(100000).`, exit status 1).
-
-The JIT and tick skip ([above](#faster-a-block-jit-and-tick-skip)) use the `sljit` checkout next to `athrill`. Still in
-`athrill-target-stm32`:
-
-```sh
-cmake -S . -B build-fast -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON
-cmake --build build-fast --parallel
-```
-
-`build-fast/athrill3`, like the release's `athrill3`, then runs with both when the run's device configuration has these
-two lines:
-
-```text
-DEVICE_CONFIG_STM32_JIT 1
-DEVICE_CONFIG_DEVICE_TICK_SKIP 1
-```
-
-PX4 itself, the stock target, with PX4's build image (about 6 minutes):
-
-```sh
-cd ..
-git clone --branch v1.17.0 --depth 1 https://github.com/PX4/PX4-Autopilot.git PX4
-docker run --rm -v "$PWD/PX4:/src" -w /src px4io/px4-dev:v1.17.0-beta1 make px4_fmu-v5_default
-```
-
-Athrill loads the **ELF** (it needs the symbols), not the `.px4` upload file, and starts PX4 at `0x08008000`, past
-the bootloader. PX4 `main` works too ([docs/verification.md](docs/verification.md)). The steps were run as written
-on an Apple Silicon Mac and on Windows 11 / WSL2 Ubuntu.
-
-## Build with the Hakoniwa Business Pack
-
-The Business Pack Recipe
-[`athrill-stm32-build.yaml`](../hakoniwa-business-pack/recipes/examples/athrill-stm32-build.yaml) drives this
-repository's `tools/hako.py` lifecycle to check the pinned sibling sources, configure, build, test, run the bare-metal
-hello smoke, and install `athrill3` with a Foundation Component Receipt.
-
-From a sibling `hakoniwa-business-pack` checkout, inspect or materialize it with:
-
-```sh
-python3 tools/recipe.py plan --recipe recipes/examples/athrill-stm32-build.yaml
-python3 tools/recipe.py configure --recipe recipes/examples/athrill-stm32-build.yaml
-```
+For development and CI, [docs/build-manual.md](docs/build-manual.md) builds from the five checkouts with CMake and
+runs the whole test suite, builds `build-fast/athrill3` with the JIT and tick skip, and builds PX4 itself.
 
 ## The emulated hardware
 
