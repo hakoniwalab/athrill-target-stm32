@@ -659,6 +659,19 @@ def doctor(ctx: BuildContext) -> bool:
         "athrill-device checkout": ctx.sibling_roots["athrill_device"].is_dir(),
         "sljit checkout": ctx.sibling_roots["sljit"].is_dir(),
     }
+    if ctx.platform_name != "windows":
+        # athrill-device finds libyaml with pkg-config (yaml-0.1).
+        pkg_config = shutil.which("pkg-config") or shutil.which("pkgconf")
+        checks["pkg-config"] = pkg_config is not None
+        checks["libyaml (pkg-config yaml-0.1)"] = pkg_config is not None and (
+            subprocess.run(
+                [pkg_config, "--exists", "yaml-0.1"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            ).returncode
+            == 0
+        )
     if ctx.platform_name == "windows":
         checks["ninja"] = shutil.which("ninja") is not None
         checks["Visual Studio C++"] = ctx.vsdevcmd is not None
