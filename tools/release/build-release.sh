@@ -48,6 +48,8 @@ MINGW64*-x86_64|MSYS*-x86_64) PLATFORM=windows-x64; DESC="Windows x64 (Windows 1
 	rm -f "$W/.vsdevcmd.env"
 	# /MT (CMakeLists.txt) and vcpkg's static libyaml: athrill3.exe needs only system DLLs.
 	EXTRA="-G Ninja -DCMAKE_TOOLCHAIN_FILE=$(cygpath -m "$VCPKG_ROOT")/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static"
+	# BUILD-INFO.txt shows the toolchain file under $VCPKG_ROOT, not this machine's path.
+	EXTRA_SHOWN="-G Ninja -DCMAKE_TOOLCHAIN_FILE=\$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static"
 	# athrill-device looks for libyaml.a; vcpkg's static libyaml is yaml.lib.
 	YAML_STATIC="-DATHRILL_DEVICE_YAML_STATIC=$(cygpath -m "$T")/build-release-$PLATFORM/vcpkg_installed/x64-windows-static/lib/yaml.lib"
 	YAML_LICENSE= ;;	# from the build's vcpkg_installed, below
@@ -113,7 +115,7 @@ rev() { git -C "$W/$1" rev-parse HEAD; }
 	else
 		echo "compiler              $(cc --version | head -1)"
 	fi
-	echo "build                 cmake -DCMAKE_BUILD_TYPE=Release -DATHRILL_DEVICE_STATIC_YAML=ON -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON $EXTRA"
+	echo "build                 cmake -DCMAKE_BUILD_TYPE=Release -DATHRILL_DEVICE_STATIC_YAML=ON -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON ${EXTRA_SHOWN:-$EXTRA}"
 	echo "tests                 ctest: $TESTS"
 	echo "bindings              bindings/ next to athrill3 is found automatically (or set ATHRILL_DEVICE_BINDINGS_DIR)"
 	echo "JIT and tick skip     built in, off unless the run's device configuration has DEVICE_CONFIG_STM32_JIT 1 and DEVICE_CONFIG_DEVICE_TICK_SKIP 1"
