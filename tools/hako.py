@@ -14,7 +14,7 @@ from typing import Any, Mapping
 
 
 COMPONENT_ID = "athrill-target-stm32"
-COMPONENT_VERSION = "0.5.0"
+COMPONENT_VERSION = "1.0.0"
 VALID_BUILD_TYPES = {"Debug", "Release", "RelWithDebInfo", "MinSizeRel"}
 SMOKE_GREETING = "Hello, Athrill STM32!"
 SMOKE_TIMEOUT = "EXIT for timeout(100000)."
