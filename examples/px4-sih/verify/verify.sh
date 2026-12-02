@@ -59,6 +59,10 @@ if [ -n "${DEVICE_CONFIG_DEVICE_TREE:-}" ]; then
 		echo "DEVICE_CONFIG_DEVICE_TREE cannot contain spaces: $DTB" >&2
 		exit 1;;
 	esac
+	# Git Bash on Windows: the native athrill3 reads C:/... paths, not /c/...
+	if command -v cygpath > /dev/null 2>&1; then
+		DTB=$(cygpath -m "$DTB")
+	fi
 fi
 
 append_device_tree() {
