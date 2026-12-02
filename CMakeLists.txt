@@ -63,7 +63,10 @@ add_library(athrill_stm32_config INTERFACE)
 target_compile_definitions(athrill_stm32_config INTERFACE
     CPUEMU_CLOCK_BUG_FIX SEARCH_REGION_OPTIMIZE DISABLE_BUS_ACCESS_LOG
     OPTIMIZE_USE_ONLY_1CPU MINIMUM_DEVICE_CONFIG DISABLE_DEVICE_VDEV DISABLE_CAN)
-target_link_libraries(athrill_stm32_config INTERFACE Threads::Threads m ${CMAKE_DL_LIBS})
+target_link_libraries(athrill_stm32_config INTERFACE Threads::Threads ${CMAKE_DL_LIBS})
+if(UNIX)
+  target_link_libraries(athrill_stm32_config INTERFACE m)
+endif()
 if(ATHRILL_ENABLE_EXDEV)
   target_compile_definitions(athrill_stm32_config INTERFACE EXDEV_ENABLE)
 endif()
@@ -135,7 +138,11 @@ set(DEVICE_SOURCES ${ATHRILL_DEVICE_COMMON_SOURCES} ${ATHRILL_DEVICE_THREAD_SOUR
   src/debugger/executor/concrete_executor/dbg_target_serial.c)
 list(APPEND DEVICE_SOURCES src/device/device_tree.c)
 if(ATHRILL_ENABLE_EXDEV)
-  list(APPEND DEVICE_SOURCES ${ATHRILL_DEVICE_EXDEV_SOURCES} ${ATHRILL_DEVICE_EXDEV_POSIX_SOURCES})
+  list(APPEND DEVICE_SOURCES ${ATHRILL_DEVICE_EXDEV_SOURCES})
+  # The syscall device (athrill_syscall_device.c) is POSIX only; core calls it only on Linux.
+  if(NOT WIN32)
+    list(APPEND DEVICE_SOURCES ${ATHRILL_DEVICE_EXDEV_POSIX_SOURCES})
+  endif()
 endif()
 add_library(athrill_stm32_device STATIC ${DEVICE_SOURCES})
 target_include_directories(athrill_stm32_device PRIVATE

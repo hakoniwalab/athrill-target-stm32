@@ -25,6 +25,12 @@
 #include <string.h>
 #include <unistd.h>
 
+#ifdef _WIN32
+#define HOST_NULL_DEVICE "NUL"
+#else
+#define HOST_NULL_DEVICE "/dev/null"
+#endif
+
 #define MAX_MMIO_ADAPTERS 64U
 #define MAX_HOST_VALUES 32U
 
@@ -302,7 +308,7 @@ Std_ReturnType stm32_host_config_string(const char *key, char **value)
 	Std_ReturnType result;
 	(void)fflush(stdout);
 	saved_stdout = dup(STDOUT_FILENO);
-	null_fd = open("/dev/null", O_WRONLY);
+	null_fd = open(HOST_NULL_DEVICE, O_WRONLY);
 	if (saved_stdout < 0 || null_fd < 0 || dup2(null_fd, STDOUT_FILENO) < 0) {
 		if (saved_stdout >= 0) {
 			close(saved_stdout);
