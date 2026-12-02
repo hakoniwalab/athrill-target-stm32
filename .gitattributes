@@ -4,3 +4,5 @@
 test/insn/*.expected text eol=lf
 # NSH scripts are typed into the PX4 console: a CR is an extra Enter.
 *.nsh text eol=lf
+# versions.txt is read with awk by the shell scripts: a CR would end up in every value.
+versions.txt text eol=lf
