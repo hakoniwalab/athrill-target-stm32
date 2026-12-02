@@ -13,6 +13,19 @@
 #include "athrill_idle_spin_halt.h"
 #include <string.h>
 
+#if defined(_MSC_VER)
+/* MSVC has no __builtin_popcount; count the bits of a register list portably. */
+static inline int thumb_popcount(uint32 value)
+{
+	value = value - ((value >> 1) & 0x55555555U);
+	value = (value & 0x33333333U) + ((value >> 2) & 0x33333333U);
+	value = (value + (value >> 4)) & 0x0F0F0F0FU;
+	return (int)((value * 0x01010101U) >> 24);
+}
+#else
+#define thumb_popcount(value) __builtin_popcount(value)
+#endif
+
 static Std_ReturnType fetch(const TargetCoreType *core, uint32 address, uint32 *insn, uint32 *length)
 {
 	uint16 hw1;
@@ -1640,7 +1653,7 @@ static std_bool thumb_jit_native_memory32(AthrillJitBuilder *b, const ThumbDecod
 	case T32_32_LDM_T2:
 		n = t32w_LDM_T2_Rn(insn);
 		registers = (t32w_LDM_T2_P(insn) << 15) | (t32w_LDM_T2_M(insn) << 14) | t32w_LDM_T2_register_list(insn);
-		if ((n == 15U) || (t32w_LDM_T2_P(insn) != 0U) || (__builtin_popcount(registers) < 2)
+		if ((n == 15U) || (t32w_LDM_T2_P(insn) != 0U) || (thumb_popcount(registers) < 2)
 			|| ((registers & (1U << n)) != 0U)) {
 			return FALSE;
 		}
@@ -1648,7 +1661,7 @@ static std_bool thumb_jit_native_memory32(AthrillJitBuilder *b, const ThumbDecod
 	case T32_32_STMDB_T1:
 		n = t32w_STMDB_T1_Rn(insn);
 		registers = (t32w_STMDB_T1_M(insn) << 14) | t32w_STMDB_T1_register_list(insn);
-		if ((n == 15U) || (__builtin_popcount(registers) < 2) || ((registers & (1U << n)) != 0U)) {
+		if ((n == 15U) || (thumb_popcount(registers) < 2) || ((registers & (1U << n)) != 0U)) {
 			return FALSE;
 		}
 		break;
@@ -1752,7 +1765,7 @@ static std_bool thumb_jit_native_memory32(AthrillJitBuilder *b, const ThumbDecod
 		}
 		break;
 	case T32_32_LDM_T2:
-		count = (uint32)__builtin_popcount(registers);
+		count = (uint32)thumb_popcount(registers);
 		thumb_jit_address(b, n, 0U);
 		thumb_jit_aligned(b, 4U, slow->start);
 		{
@@ -1771,7 +1784,7 @@ static std_bool thumb_jit_native_memory32(AthrillJitBuilder *b, const ThumbDecod
 		}
 		break;
 	case T32_32_STMDB_T1:
-		count = (uint32)__builtin_popcount(registers);
+		count = (uint32)thumb_popcount(registers);
 		thumb_jit_address(b, n, (uint32)(0U - 4U * count));
 		thumb_jit_aligned(b, 4U, slow->start);
 		{
@@ -2091,7 +2104,7 @@ static std_bool thumb_jit_native_memory(AthrillJitBuilder *b, const ThumbDecoded
 #endif
 		/* fast_push_t1(): the registers to SP - 4n (word aligned), SP = SP - 4n */
 		registers = (t32_PUSH_T1_M(insn) << 14) | (insn & 0xFFU);
-		count = (uint32)__builtin_popcount(registers);
+		count = (uint32)thumb_popcount(registers);
 		if (count == 0U) {
 			return FALSE;
 		}
@@ -2121,7 +2134,7 @@ static std_bool thumb_jit_native_memory(AthrillJitBuilder *b, const ThumbDecoded
 #endif
 		/* fast_pop_t1(): the registers from SP (word aligned), SP = SP + 4n, PC by LoadWritePC */
 		registers = (t32_POP_T1_P(insn) << 15) | (insn & 0xFFU);
-		count = (uint32)__builtin_popcount(registers);
+		count = (uint32)thumb_popcount(registers);
 		if (count == 0U) {
 			return FALSE;
 		}
