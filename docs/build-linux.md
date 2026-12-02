@@ -157,4 +157,4 @@ python3 tools/workspace.py run -- python3 tools/foundation.py build --recipe rec
 - **`configure` stops at the smoke test**: the build worked but `athrill3` did not print the hello line. The lines
   before `FAIL` show what it printed. Report them with the Receipt.
 
-To build without the Business Pack, for development and CI, see [Build from source](../README.md#build-from-source).
+To build without the Business Pack, for development and CI, see [Build from source](build-manual.md).

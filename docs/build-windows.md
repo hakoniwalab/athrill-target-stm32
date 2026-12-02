@@ -184,4 +184,4 @@ py -3 tools\workspace.py run -- py -3 tools\foundation.py build --recipe recipes
 The GDB remote debugger is not available on Windows yet; use macOS or Linux for it
 ([Debugging with GDB or LLDB](../README.md#debugging-with-gdb-or-lldb)).
 
-To build without the Business Pack, for development and CI, see [Build from source](../README.md#build-from-source).
+To build without the Business Pack, for development and CI, see [Build from source](build-manual.md).

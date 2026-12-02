@@ -53,7 +53,7 @@ Apple M2 Pro (2026-11-11), Athrill with its JIT and tick skip:
   - Renode's emulation thread spends 69% in its time framework, handing time between threads quantum by quantum.
   - Athrill spends a third of its time writing the console to the host, and jumps its clock from event to event.
 
-To run both, with `build-fast/athrill3` built as at the end of the main README's *Build from source*:
+To run both, with `build-fast/athrill3` built as at the end of [docs/build-manual.md](../../docs/build-manual.md):
 
 ```sh
 printf 'DEVICE_CONFIG_STM32_JIT 1\nDEVICE_CONFIG_DEVICE_TICK_SKIP 1\nDEVICE_CONFIG_STM32_UART_TX_INSTANT 1\n' > /tmp/athrill-zephyr.txt
