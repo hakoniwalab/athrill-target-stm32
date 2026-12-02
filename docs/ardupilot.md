@@ -262,8 +262,8 @@ python3 -m pip install pymavlink
 
 ### Athrill
 
-Build `athrill3` as in the [README](../README.md#1-build-athrill-stm32), and `build-fast/athrill3` with the JIT and
-tick skip as at the end of [Build from source](../README.md#build-from-source). The commands below assume this
+Build `athrill3` as in [Build from source](build-manual.md), and `build-fast/athrill3` with the JIT and
+tick skip as at the end of that page. The commands below assume this
 repository at `~/athrill-target-stm32`. Every run starts from the F-RAM seed and a new microSD image.
 
 The RTF of the interpreter, from two runs to 20 and to 80 virtual s:
