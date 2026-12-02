@@ -74,7 +74,7 @@ flight_config device_config.txt device_config-run.txt
 if [ ! -e sd.img ]; then
 	rm -f sd.img.blank
 	../px4-sih/make-sd-image.sh "$DIR/sd.img.blank"
-	python3 put-sd-file.py sd.img.blank ../../docs/px4/x500-hakoniwa-params.sh X500.SH
+	athrill_python put-sd-file.py sd.img.blank ../../docs/px4/x500-hakoniwa-params.sh X500.SH
 	mv sd.img.blank sd.img
 fi
 if [ ! -e fram.bin ]; then

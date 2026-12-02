@@ -24,6 +24,7 @@ SLJIT_COMMIT=$(_athrill_v sljit)
 HAKONIWA_DRONE_RELEASE=$(_athrill_v hakoniwa-drone-core)
 case "$(uname -s)" in
 Darwin) HAKONIWA_DRONE_ZIP=mac.zip; HAKONIWA_DRONE_BIN=mac/mac ;;
+MINGW*|MSYS*) HAKONIWA_DRONE_ZIP=win.zip; HAKONIWA_DRONE_BIN=win/win ;;
 *) HAKONIWA_DRONE_ZIP=lnx.zip; HAKONIWA_DRONE_BIN=lnx/linux ;;
 esac
 HAKONIWA_DRONE_RELEASE_URL=https://github.com/toppers/hakoniwa-drone-core/releases/download/$HAKONIWA_DRONE_RELEASE

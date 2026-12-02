@@ -15,6 +15,16 @@ athrill_device_dir() {
 	echo "$BOARDS_ATHRILL_DEVICE_DIR"
 }
 
+# Python 3 for the examples: python3, else the py launcher of python.org Python
+# on Windows, which installs python and py but no python3.
+athrill_python() {
+	if python3 -c '' > /dev/null 2>&1; then
+		python3 "$@"
+	else
+		py -3 "$@"
+	fi
+}
+
 board_dtb() {	# board, name -> path of the DTB
 	# Git Bash on Windows: the native athrill3 reads C:/... paths, not /c/...
 	if command -v cygpath > /dev/null 2>&1; then
