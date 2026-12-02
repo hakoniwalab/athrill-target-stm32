@@ -59,6 +59,10 @@ if [ -n "${DEVICE_CONFIG_DEVICE_TREE:-}" ]; then
 		echo "DEVICE_CONFIG_DEVICE_TREE cannot contain spaces: $DTB" >&2
 		exit 1;;
 	esac
+	# Git Bash on Windows: the native athrill3 reads C:/... paths, not /c/...
+	if command -v cygpath > /dev/null 2>&1; then
+		DTB=$(cygpath -m "$DTB")
+	fi
 fi
 
 append_device_tree() {
@@ -197,7 +201,7 @@ for run in fast2 strict; do
 done
 
 echo "console (athrill-device boards/pixhawk4/regression/px4.allow)"
-if ! python3 "$EXAMPLES/console-check.py" "$(athrill_device_dir)/boards/pixhawk4/regression/px4.allow" \
+if ! athrill_python "$EXAMPLES/console-check.py" "$(athrill_device_dir)/boards/pixhawk4/regression/px4.allow" \
 	golden/first-boot.log fast1/console.txt fast2/console.txt strict/console.txt \
 	fast1/stderr.txt fast2/stderr.txt strict/stderr.txt; then
 	FAILED=1
@@ -214,9 +218,9 @@ fi
 
 echo "B. flight log of A"
 ulog_of fast1/sd.img a.ulg
-python3 "$HERE/analyze_ulog.py" a.ulg || FAILED=1
+athrill_python "$HERE/analyze_ulog.py" a.ulg || FAILED=1
 
-if python3 -c "import pymavlink" 2> /dev/null; then
+if athrill_python -c "import pymavlink" 2> /dev/null; then
 	echo "C. MAVLink: take off, go to 5 m north, hover, land"
 	mkdir -p "$WORK/mavlink"
 	cd "$WORK/mavlink"
@@ -226,13 +230,13 @@ if python3 -c "import pymavlink" 2> /dev/null; then
 	clone "$WORK/golden/sd.img" sd.img
 	"$ATHRILL" -c1 -m memory.txt -d device_config.txt -t -1 "$ELF" > console.txt 2>&1 &
 	PID=$!
-	python3 "$HERE/fly_scenario.py" tcp:127.0.0.1:5760 --north 5 || FAILED=1
+	athrill_python "$HERE/fly_scenario.py" tcp:127.0.0.1:5760 --north 5 || FAILED=1
 	kill $PID 2> /dev/null || true
 	wait $PID 2> /dev/null || true
 	ulog_of sd.img c.ulg
-	python3 "$HERE/analyze_ulog.py" c.ulg --target-north 5 --target-east 0 || FAILED=1
-	if python3 -c "import matplotlib" 2> /dev/null; then
-		python3 "$HERE/plot_ulog.py" c.ulg "$WORK/charts" --target-north 5 --target-east 0
+	athrill_python "$HERE/analyze_ulog.py" c.ulg --target-north 5 --target-east 0 || FAILED=1
+	if athrill_python -c "import matplotlib" 2> /dev/null; then
+		athrill_python "$HERE/plot_ulog.py" c.ulg "$WORK/charts" --target-north 5 --target-east 0
 	fi
 else
 	echo "C. SKIPPED: pymavlink is not installed (pip install pymavlink)"

@@ -17,7 +17,10 @@ if [ -e "$OUT" ]; then
 	echo "$OUT exists"
 	exit 0
 fi
-python3 - "$OUT.new" <<'EOF'
+# Python 3: python3, else the py launcher (python.org Python on Windows has no
+# python3). Self-contained: verify.sh runs a copy of this script.
+if python3 -c '' > /dev/null 2>&1; then PYTHON=python3; else PYTHON='py -3'; fi
+$PYTHON - "$OUT.new" <<'EOF'
 import sys
 
 SECTOR = 512
