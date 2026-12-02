@@ -110,6 +110,38 @@ QGroundControl with a TCP link to `127.0.0.1:5760` (Application Settings,
 Comm Links), or pymavlink with `tcp:127.0.0.1:5760`. The vehicle stands at
 PX4's SIH home (Zurich).
 
+## More than one MAVLink client, or UDP
+
+The TCP port takes one client at a time, as TELEM1 is one serial line. To
+give MAVLink to several programs, or to a program that reads UDP, put a
+MAVLink router in front of it: it is the one TCP client and forwards every
+message to each UDP output, and their commands back to PX4.
+
+With [mavlink-router](https://github.com/mavlink-router/mavlink-router)
+(Linux and WSL2). Its own TCP server also defaults to 5760, so give Athrill
+another port with `ATHRILL_MAVLINK_TCP_PORT` (or turn that server off with
+`-t 0`); each `-e` is a UDP output, for example QGroundControl on 14550 and
+your program on 14551:
+
+```sh
+ATHRILL_MAVLINK_TCP_PORT=5770 examples/px4-sih/run.sh px4_fmu-v5_default.elf "$ATHRILL3"
+mavlink-routerd -t 0 -p 127.0.0.1:5770 -e 127.0.0.1:14550 -e 127.0.0.1:14551
+```
+
+On macOS and Windows, where mavlink-router does not build,
+[MAVProxy](https://ardupilot.org/mavproxy/) does the same
+(`pip install MAVProxy`, on macOS `pip install MAVProxy gnureadline`):
+
+```sh
+mavproxy.py --master tcp:127.0.0.1:5770 --out udp:127.0.0.1:14550 --out udp:127.0.0.1:14551 --daemon
+```
+
+QGroundControl listens on UDP 14550 by default and connects by itself;
+pymavlink reads an output with `udpin:127.0.0.1:14551`. Without
+`ATHRILL_MAVLINK_TCP_PORT`, `examples/px4-sih/run.sh` keeps port 5760, and in
+a device configuration of your own the port is
+`DEVICE_CONFIG_STM32_UART2_TCP_PORT`.
+
 ## Results (2026-11-04, Apple M-series host)
 
 - From NSH (`commander takeoff`) and over MAVLink (arm, then

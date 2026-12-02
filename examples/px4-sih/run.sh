@@ -4,6 +4,8 @@
 # The first run makes the SD card image and selects the SIH airframe
 # (stored in the emulated F-RAM, fram.bin); every run then boots PX4 with
 # MAVLink on TCP 127.0.0.1:5760 for QGroundControl. Stop with Ctrl+C.
+# ATHRILL_MAVLINK_TCP_PORT=<port> listens on another port (for example when
+# mavlink-router, whose own TCP server defaults to 5760, runs in front).
 # Start again from scratch: rm fram.bin sd.img
 set -e
 if [ $# -lt 1 ]; then
@@ -16,9 +18,16 @@ ATHRILL=${2:-$DIR/../../build/athrill3}
 ATHRILL=$(cd "$(dirname "$ATHRILL")" && pwd)/$(basename "$ATHRILL")
 . "$DIR/../boards.sh"
 DTB=${DEVICE_CONFIG_DEVICE_TREE:-$(board_dtb pixhawk4 pixhawk4)}
+PORT=${ATHRILL_MAVLINK_TCP_PORT:-5760}
+case $PORT in
+''|*[!0-9]*) echo "ATHRILL_MAVLINK_TCP_PORT must be a port number, not '$PORT'" >&2; exit 1 ;;
+esac
 cd "$DIR"
 for c in first-boot-config device_config; do
-	{ cat $c.txt; printf 'DEVICE_CONFIG_DEVICE_TREE %s\n' "$DTB"; } >$c.run
+	{
+		sed "s/^DEVICE_CONFIG_STM32_UART2_TCP_PORT .*/DEVICE_CONFIG_STM32_UART2_TCP_PORT $PORT/" $c.txt
+		printf 'DEVICE_CONFIG_DEVICE_TREE %s\n' "$DTB"
+	} >$c.run
 done
 ./make-sd-image.sh
 if [ ! -e fram.bin ]; then
@@ -30,5 +39,5 @@ if [ ! -e fram.bin ]; then
 		exit 1
 	fi
 fi
-echo "PX4 on Athrill; connect QGroundControl to TCP 127.0.0.1:5760"
+echo "PX4 on Athrill; connect QGroundControl to TCP 127.0.0.1:$PORT"
 exec "$ATHRILL" -c1 -m memory.txt -d device_config.run -t -1 "$ELF"
