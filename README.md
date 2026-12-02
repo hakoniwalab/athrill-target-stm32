@@ -322,6 +322,20 @@ Athrill loads the **ELF** (it needs the symbols), not the `.px4` upload file, an
 the bootloader. PX4 `main` works too ([docs/verification.md](docs/verification.md)). The steps were run as written
 on an Apple Silicon Mac and on Windows 11 / WSL2 Ubuntu.
 
+## Build with the Hakoniwa Business Pack
+
+The Business Pack Recipe
+[`athrill-stm32-build.yaml`](../hakoniwa-business-pack/recipes/examples/athrill-stm32-build.yaml) drives this
+repository's `tools/hako.py` lifecycle to check the pinned sibling sources, configure, build, test, run the bare-metal
+hello smoke, and install `athrill3` with a Foundation Component Receipt.
+
+From a sibling `hakoniwa-business-pack` checkout, inspect or materialize it with:
+
+```sh
+python3 tools/recipe.py plan --recipe recipes/examples/athrill-stm32-build.yaml
+python3 tools/recipe.py configure --recipe recipes/examples/athrill-stm32-build.yaml
+```
+
 ## The emulated hardware
 
 | Area | Implementation |
