@@ -2,3 +2,5 @@
 # checkout, a Windows one included (sh stops at a CR).
 *.sh text eol=lf
 test/insn/*.expected text eol=lf
+# NSH scripts are typed into the PX4 console: a CR is an extra Enter.
+*.nsh text eol=lf
