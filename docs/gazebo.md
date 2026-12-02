@@ -56,7 +56,7 @@ release `athrill3` has no Hakoniwa link.
 | | Needed |
 | --- | --- |
 | Computer | Apple silicon Mac (macOS 14 or later), or Windows 11 with WSL2 (Ubuntu 24.04, x86_64) |
-| Tools | Python 3.12, CMake, a C/C++ compiler (Xcode Command Line Tools on the Mac, `build-essential` on Ubuntu), git, curl, [pixi](https://pixi.sh) (it installs gz-sim 10 and its libraries into the workspace), a browser |
+| Tools | Python 3.12 or later (3.14 recommended), CMake, a C/C++ compiler (Xcode Command Line Tools on the Mac, `build-essential` on Ubuntu), git, curl, [pixi](https://pixi.sh) (it installs gz-sim 10 and its libraries into the workspace), a browser |
 | To fly | [QGroundControl](https://qgroundcontrol.com) |
 
 Not needed: a flight controller, a GPU, `sudo`, a Gazebo installation, Docker or ROS.
@@ -77,10 +77,10 @@ The installer also adds `~/.pixi/bin` to your shell's start-up file, so new term
 ```bash
 git clone https://github.com/hakoniwalab/hakoniwa-business-pack.git
 cd hakoniwa-business-pack
-python3.12 tools/recipe/athrill_pixhawk.py configure px4-gazebo
-python3.12 tools/recipe/athrill_pixhawk.py fetch px4-gazebo
-python3.12 tools/recipe/athrill_pixhawk.py build px4-gazebo
-python3.12 tools/recipe/athrill_pixhawk.py prepare px4-gazebo
+python3 tools/recipe/athrill_pixhawk.py configure px4-gazebo
+python3 tools/recipe/athrill_pixhawk.py fetch px4-gazebo
+python3 tools/recipe/athrill_pixhawk.py build px4-gazebo
+python3 tools/recipe/athrill_pixhawk.py prepare px4-gazebo
 ```
 
 - `configure` builds the Business Pack Foundation (the Hakoniwa core) and clones the parts next to
@@ -100,7 +100,7 @@ x86_64 PC) it took 10 to 15 minutes (`configure` 535 to 793 s, the Foundation bu
    prints where to look:
 
    ```bash
-   python3.12 tools/recipe/athrill_pixhawk.py start px4-gazebo
+   python3 tools/recipe/athrill_pixhawk.py start px4-gazebo
    ```
 
 2. Follow PX4's console and the x500's state: a `GZ` line every 0.1 s of simulation time with the time, position
@@ -127,7 +127,7 @@ Then:
 Stop everything with:
 
 ```bash
-python3.12 tools/recipe/athrill_pixhawk.py stop px4-gazebo
+python3 tools/recipe/athrill_pixhawk.py stop px4-gazebo
 ```
 
 The run's files stay in `work/recipes/athrill-pixhawk-px4-gazebo-x500-viewer`: `logs/`, the PX4 parameters and SD
