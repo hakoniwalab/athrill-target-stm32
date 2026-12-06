@@ -23,7 +23,9 @@ def main():
     args = ap.parse_args()
 
     m = mavutil.mavlink_connection(args.url, source_system=255, source_component=190)
-    m.wait_heartbeat(timeout=180)
+    if m.wait_heartbeat(timeout=180) is None:
+        print(f"no HEARTBEAT from {args.url} within 180 s", flush=True)
+        return 1
     print(f"connected to system {m.target_system}", flush=True)
     state = {"pos": None, "armed": False, "landed": None, "boot": 0}
 

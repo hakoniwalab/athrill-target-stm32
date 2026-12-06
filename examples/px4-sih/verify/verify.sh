@@ -19,7 +19,8 @@
 #    instruction count of A must match the published run on any host.
 #
 # Step A needs python3. The full run also needs numpy and pyulog, pymavlink
-# for C, matplotlib for the charts, and mtools on Linux to read the SD card.
+# for C and matplotlib for the charts. SD extraction uses mtools, hdiutil
+# on macOS, or the repository's Python FAT32 reader (e.g. Windows).
 # Work files are in examples/px4-sih/verify/work.
 # Exit status: 0 ALL PASS; 1 SOME CHECKS FAILED; 2 PARTIAL PASS (A and B
 # passed, C skipped for want of pymavlink).
@@ -92,15 +93,14 @@ ulog_of() {
 	if command -v mcopy > /dev/null 2>&1; then
 		log=$(mdir -/ -b -i "$1" ::/log 2>/dev/null | grep '\.ulg$' | sort | tail -1)
 		mcopy -o -i "$1" "$log" "$2"
-	elif [ "$(uname -s)" = Darwin ]; then
+	elif [ "$(uname -s)" = Darwin ] && command -v hdiutil > /dev/null 2>&1; then
 		out=$(hdiutil attach -readonly -imagekey diskimage-class=CRawDiskImage "$1" 2>/dev/null)
 		mp=$(echo "$out" | grep -o '/Volumes/.*' | head -1)
 		dev=$(echo "$out" | awk '/dev/{print $1}' | head -1)
 		cp "$(find "$mp/log" -name '*.ulg' | sort | tail -1)" "$2"
 		hdiutil detach "$dev" > /dev/null 2>&1
 	else
-		echo "mcopy (mtools) is needed to read the SD card image" >&2
-		return 1
+		athrill_python "$EXAMPLES/px4-hakoniwa/get-sd-file.py" "$1" --newest 'log/*.ulg' "$2"
 	fi
 }
 

@@ -41,6 +41,19 @@ python3 -m venv .venv
 python -m pip install numpy pyulog pymavlink matplotlib
 ```
 
+On native Windows (Git Bash, with Python from python.org), create and
+activate the venv as follows. No mtools or WSL is needed: the script falls
+back to the repository's Python FAT32 reader when the native tools are
+not available.
+
+```sh
+py -3 -m venv .venv
+. .venv/Scripts/activate
+python -m pip install numpy pyulog pymavlink matplotlib
+```
+
+Then run the same verification command on any of these hosts:
+
 ```sh
 athrill-target-stm32/examples/px4-sih/verify/verify.sh px4_fmu-v5_default.elf "$ATHRILL3"
 ```
@@ -57,7 +70,7 @@ It prints the ELF's SHA-256 (the results belong to that firmware), then:
    compares the F-RAM, whole SD card image, normalized console and
    instruction count.
 3. **B. Checks of A's flight log.** The ULog is read from the SD card
-   image (mtools, or hdiutil on macOS) and checked by
+   image (mtools, hdiutil on macOS, or the Python FAT32 reader) and checked by
    [analyze_ulog.py](../examples/px4-sih/verify/analyze_ulog.py) (table
    below).
 4. **C. A QGroundControl-style flight**, when pymavlink is installed: PX4
@@ -68,14 +81,30 @@ It prints the ELF's SHA-256 (the results belong to that firmware), then:
    15 s, lands and waits for the disarm, timing each phase by the
    vehicle's clock. Its log gets the same checks, plus holding the target.
    With matplotlib, [plot_ulog.py](../examples/px4-sih/verify/plot_ulog.py)
-   draws the charts of this page from it.
+   draws the charts of this page from it. If no MAVLink HEARTBEAT arrives
+   within 180 s after connecting, the scenario exits with status 1 and
+   reports the missing HEARTBEAT rather than a vehicle-time timeout.
 5. **D. The published run.** With the release ELF, the script checks A's
    outputs and instruction count against the values below.
 
 The script ends with `ALL PASS` (exit status 0), `SOME CHECKS FAILED` (1),
 or `PARTIAL PASS` (2) when pymavlink is missing and C was skipped. The full
 run puts A's extracted ULog in `work/a.ulg`, C's ULog in
-`work/mavlink/c.ulg`, and C's charts in `work/charts/`.
+`work/mavlink/c.ulg`, and C's charts in `work/charts/`. The native extraction
+paths retain their path-sort selection; the Python fallback selects under
+`log/` by FAT timestamp and then path. With the single ULog in each fresh
+verification image, these select the same file. An extraction error exits
+nonzero (and may stop before the final summary).
+
+For the fast host-side regressions (no firmware, Athrill, mtools or
+pymavlink needed), run from the repository root:
+
+```sh
+python test/verify/test_verify.py -v
+```
+
+The tests require Bash (Git Bash on Windows). If needed, set `TEST_BASH`
+to its executable path.
 
 <a name="determinism"></a>
 
