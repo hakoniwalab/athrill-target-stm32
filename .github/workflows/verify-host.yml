@@ -1,0 +1,31 @@
+# Fast verification-script regressions; no firmware or emulator required.
+name: verify-host
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify-host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: verification host regressions
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            export TEST_BASH="$(cygpath -m "$(command -v bash)")"
+          else
+            export TEST_BASH="$(command -v bash)"
+          fi
+          python test/verify/test_verify.py -v

@@ -15,11 +15,14 @@ athrill_device_dir() {
 	echo "$BOARDS_ATHRILL_DEVICE_DIR"
 }
 
-# Python 3 for the examples: python3, else the py launcher of python.org Python
-# on Windows, which installs python and py but no python3.
+# Python 3 for the examples: keep python3 first on Linux and macOS. On
+# Windows, python3 may be a non-working Store alias. Prefer the activated
+# venv's python over the py -3 launcher, which can select the base Python.
 athrill_python() {
 	if python3 -c '' > /dev/null 2>&1; then
 		python3 "$@"
+	elif [ -n "${VIRTUAL_ENV:-}" ] && python -c '' > /dev/null 2>&1; then
+		python "$@"
 	else
 		py -3 "$@"
 	fi
