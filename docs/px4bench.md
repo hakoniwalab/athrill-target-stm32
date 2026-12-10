@@ -21,7 +21,7 @@ Two ways to give the firmware a vehicle:
 | px4bench test | What it checks | SIH | Hakoniwa in process |
 | --- | --- | --- | --- |
 | `boot_health` | no task in ERROR, the work queues, the uORB topics | yes | yes |
-| `param_stress` | 50 parameter set/readback, `param save`, persistence across a reboot | yes | yes |
+| `param_stress` | 50 parameter set/readback, `param save`, persistence across a reboot | runs; **fails** one check on PX4 v1.17.0 ([why](#measured)) | the same |
 | `mission_stress` | a 220-item mission uploaded, read back, compared and cleared, 10 times | yes | yes |
 | `storage_stress` | `sd_bench` / `sd_stress` on the SD card | skips: the firmware has neither command | skips |
 | `log_transfer` | `logger on/off`, then the newest ULog over MAVFTP | yes | yes |
@@ -196,8 +196,10 @@ PX4's messages at start, explained:
 
 ## What it shows, and what it does not
 
-- The suite passes on the stock firmware with no board, and repeats: the same tests a board on a bench would run,
-  on every commit, in CI or on a laptop.
+- The suite runs on the stock firmware with no board, and repeats: the same tests a board on a bench would run,
+  on every commit, in CI or on a laptop. It does not all pass: `param_stress` fails one check, because this
+  px4bench expects PX4 main's `param show` format and the release is PX4 v1.17.0 (a board with v1.17.0 would fail
+  it the same way). Everything else that runs passes.
 - With the Hakoniwa Drone, the flight goes through the firmware's sensor drivers, the SPI and DMA of the board and
   the PWM outputs; SIH skips the drivers. The firmware's stack use is the board's: `top` shows it (for example the
   navigator's stack after the flight, in the flight's report directory).
