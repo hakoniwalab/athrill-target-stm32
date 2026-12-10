@@ -9,6 +9,9 @@ This page runs the suite on Athrill instead of a board: the stock `px4_fmu-v5_de
 Pixhawk 4. px4bench connects over TCP (`tcp:127.0.0.1:5760`), where it would use the board's USB port. Nothing in
 px4bench is changed.
 
+The commands of this page were run as written on macOS (Apple silicon) and on WSL2 (Ubuntu 24.04), 2026-12-11
+([Measured](#measured)).
+
 Two ways to give the firmware a vehicle:
 
 | | The vehicle | Sensors reach PX4 through | Page |
@@ -38,7 +41,8 @@ The last three are not in px4bench's default suite either (they need an operator
 - A workspace with this repository, the release's `athrill3` and PX4 ELF, and the athrill-device checkout, as in the
   README's [Try it in two minutes](../README.md#try-it-in-two-minutes). The commands below use
   `$HOME/athrill-hakoniwa`, the workspace of [hakoniwa.md](hakoniwa.md); the block makes it if it is not there.
-- python3 with `pymavlink` 2.4.42 or later (px4bench's MAVFTP needs it): `python3 -m pip install 'pymavlink>=2.4.42'`.
+- python3 3.10 or later; the block puts `pymavlink` 2.4.42 or later (px4bench's MAVFTP needs it) in a virtual
+  environment, `px4bench-venv`, which every command below uses.
 
 ```bash
 mkdir -p "$HOME/athrill-hakoniwa"
@@ -54,6 +58,8 @@ athrill_sha256 -c --ignore-missing SHA256SUMS
 [ -d athrill-device ] || git clone https://github.com/hakoniwalab/athrill-device.git
 git -C athrill-device checkout -q "$ATHRILL_DEVICE_COMMIT"
 athrill-target-stm32/examples/px4bench/fetch.sh
+[ -d px4bench-venv ] || python3 -m venv px4bench-venv
+px4bench-venv/bin/python -m pip install -q 'pymavlink>=2.4.42'
 ```
 
 This repository stays on `main`: `examples/px4bench` came after the release. The binaries are the release's.
@@ -83,8 +89,8 @@ In a second terminal, once it prints `PX4 on Athrill`, set the fast link (once) 
 
 ```bash
 cd "$HOME/athrill-hakoniwa"
-python3 athrill-target-stm32/examples/px4bench/nsh.py 'param set SER_TEL1_BAUD 921600' 'param set MAV_0_RATE 0' 'param save'
-python3 athrill-target-stm32/examples/px4bench/nsh.py 'reboot'
+px4bench-venv/bin/python athrill-target-stm32/examples/px4bench/nsh.py 'param set SER_TEL1_BAUD 921600' 'param set MAV_0_RATE 0' 'param save'
+px4bench-venv/bin/python athrill-target-stm32/examples/px4bench/nsh.py 'reboot'
 ```
 
 Then px4bench's default suite. `--any-firmware` tests the firmware on the board as it is (px4bench would otherwise
@@ -92,7 +98,7 @@ offer to flash one), and `--allow-arming` lets the last test arm the simulated v
 
 ```bash
 cd "$HOME/athrill-hakoniwa"
-python3 px4bench/Tools/bench_test/run_bench_suite.py tcp:127.0.0.1:5760 --any-firmware --allow-arming --report-dir px4bench-reports
+px4bench-venv/bin/python px4bench/Tools/bench_test/run_bench_suite.py tcp:127.0.0.1:5760 --any-firmware --allow-arming --report-dir px4bench-reports
 ```
 
 It prints `[PASS]` or `[FAIL]` for every check and a summary at the end, and writes each test's evidence (shell
@@ -104,8 +110,38 @@ Stop PX4 with Ctrl+C in the first terminal.
 ## 2. With the Hakoniwa Drone, in process
 
 The firmware's own drivers read the emulated IMU, barometer, magnetometer and GPS; the Hakoniwa Drone x500 in
-MuJoCo moves with the motor commands. Set it up as [hakoniwa.md, In process](hakoniwa.md#in-process): the Hakoniwa
-core (step 1), Hakoniwa Drone (step 2), the athrill checkout (step 3) and the in-process sensor device.
+MuJoCo moves with the motor commands ([hakoniwa.md, In process](hakoniwa.md#in-process)).
+
+The in-process sensor device is built from the athrill-device checkout. It needs:
+
+- the Hakoniwa core installed in `/usr/local/hakoniwa`: [hakoniwa.md, step 1](hakoniwa.md#1-hakoniwa-core) (`sudo`).
+  The device does not call the core in process, but its build configuration asks for the core's CMake package,
+  and it takes the PDU types from the `hakoniwa-core-pro` checkout of that step. If that checkout and a core of the
+  same revision are already there, skip the step.
+- Hakoniwa Drone, its repository and its release binaries (`mac.zip`, or `lnx.zip` on Linux), and the Athrill
+  source for the device interface:
+
+```bash
+cd "$HOME/athrill-hakoniwa"
+. athrill-target-stm32/tools/versions.sh
+[ -d hakoniwa-drone-core ] || git clone --branch "$HAKONIWA_DRONE_RELEASE" https://github.com/toppers/hakoniwa-drone-core.git
+[ -f "hakoniwa-drone-core/$HAKONIWA_DRONE_ZIP" ] || curl -L -o "hakoniwa-drone-core/$HAKONIWA_DRONE_ZIP" "$HAKONIWA_DRONE_RELEASE_URL/$HAKONIWA_DRONE_ZIP"
+(cd hakoniwa-drone-core && unzip -qo "$HAKONIWA_DRONE_ZIP")
+git -C hakoniwa-drone-core submodule update --init thirdparty/glm
+[ -d athrill ] || git clone https://github.com/toppers/athrill.git
+git -C athrill checkout -q "$ATHRILL_COMMIT"
+```
+
+Then the device alone (the target `hako_sensor_device_inproc`; the rest of the build is the Hakoniwa-link device):
+
+```bash
+cd "$HOME/athrill-hakoniwa"
+cmake -S athrill-device/board/common -B athrill-device/build-stm32-inproc -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH=/usr/local/hakoniwa -DATHRILL_ADDRESS_WIDTH=32 -DATHRILL_SOURCE_DIR="$PWD/athrill" \
+  -DHAKO_SENSOR_DEVICE_BUILD_INPROC=ON -DHAKO_DRONE_ROOT="$PWD/hakoniwa-drone-core" \
+  -DHAKO_PDU_REGISTRY_DIR="$PWD/hakoniwa-core-pro/hakoniwa-pdu-registry"
+cmake --build athrill-device/build-stm32-inproc --target hako_sensor_device_inproc -j
+```
 
 In a first terminal, PX4 with the aircraft in process, with the JIT and tick skip:
 
@@ -127,7 +163,7 @@ In a second terminal, once it prints `PX4 on Athrill with the aircraft in proces
 
 ```bash
 cd "$HOME/athrill-hakoniwa"
-python3 athrill-target-stm32/examples/px4bench/nsh.py 'param set SER_TEL1_BAUD 921600' 'param set MAV_0_RATE 0' 'param save'
+px4bench-venv/bin/python athrill-target-stm32/examples/px4bench/nsh.py 'param set SER_TEL1_BAUD 921600' 'param set MAV_0_RATE 0' 'param save'
 ```
 
 The new baud rate takes effect at the next start: stop PX4 with Ctrl+C in the first terminal and run its block
@@ -136,7 +172,7 @@ airframe):
 
 ```bash
 cd "$HOME/athrill-hakoniwa"
-python3 px4bench/Tools/bench_test/run_bench_suite.py tcp:127.0.0.1:5760 --any-firmware --skip flight_mission --report-dir px4bench-reports
+px4bench-venv/bin/python px4bench/Tools/bench_test/run_bench_suite.py tcp:127.0.0.1:5760 --any-firmware --skip flight_mission --report-dir px4bench-reports
 ```
 
 ### The flight on the Hakoniwa Drone
@@ -152,7 +188,7 @@ differ from `flight_mission`:
 
 ```bash
 cd "$HOME/athrill-hakoniwa"
-python3 athrill-target-stm32/examples/px4bench/flight_mission_physics.py --report-dir px4bench-reports
+px4bench-venv/bin/python athrill-target-stm32/examples/px4bench/flight_mission_physics.py --report-dir px4bench-reports
 ```
 
 Stop PX4 with Ctrl+C in the first terminal.
@@ -177,6 +213,11 @@ The flight on the Hakoniwa Drone, 3 runs, each from a fresh start: airborne in 6
 25.8 / 24.6 s after the last waypoint, disarmed 1.1 / 1.3 / 1.4 s after touchdown, the flight's 4.3 MB log
 downloaded in 59.3 / 59.1 / 58.4 s. The navigator's stack after the flight: 1740 of 2144 bytes.
 
+On WSL2 (Ubuntu 24.04, another PC, 2026-12-11) the same tests give the same results: SIH 5 PASS, `param_stress`
+FAIL, `storage_stress` SKIP; in process 4 PASS, the same FAIL and SKIP, and `flight_mission_physics.py` PASS 3 of 3
+(173 to 181 s; take-off in 13.5 to 14.3 s; the 4.3 MB log in 81 to 85 s). `mission_stress` took 222 s there
+against 6 to 12 s on the Mac; the cause is not checked.
+
 **`param_stress` fails on PX4 v1.17.0, with a board too.** px4bench reads `param show` lines with three flags
 (`x + l SDLOG_UTC_OFFSET ...`, `l` = locked), the format of PX4's main branch. PX4 v1.17.0 prints two
 (`x + SDLOG_UTC_OFFSET ...`), so px4bench finds no line and reports the marker as not saved. The marker is saved:
@@ -190,6 +231,14 @@ PX4's messages at start, explained:
 - `ist8310: no instance started`: no external magnetometer on this board's Devicetree (Hakoniwa only).
 - `MAG #0 failed: STALE!` (twice, Hakoniwa only): the magnetometer's first samples while the sensors settle; it
   arms and flies after it.
+- `Arming denied: Resolve system health failures first` (once per start): the estimator settles after boot; the
+  flights arm after it.
+- `First waypoint far away from home` (during `mission_stress`): px4bench's 220-item test mission lies far from the
+  vehicle; it is uploaded and cleared, never flown.
+- `verify: 'SDLOG_UTC_OFFSET' invalid BSON value` and `verify: failed` (seen once in 3 suites, WSL2): after a save
+  PX4 reads the file back and compares it with the parameters in memory; `param_stress` sets that parameter over
+  MAVLink, so a set that lands during a save makes the comparison differ. PX4's behaviour under the test, not
+  Athrill's.
 - `WARNING: invalid sea-level atmosphere; keeping previous values` (once, Hakoniwa only): printed by the Hakoniwa
   Drone barometer model at start, not by Athrill or PX4 (athrill-device lists it the same way in its regression
   checks).

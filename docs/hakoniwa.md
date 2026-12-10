@@ -315,7 +315,7 @@ firmware, the board and `fly.py` are the same. It is the faster way for one vehi
 cannot join.
 
 **What it needs:**
-- the in-process sensor device, `libhako_sensor_device_inproc.dylib` (macOS for now), built from athrill-device
+- the in-process sensor device, `libhako_sensor_device_inproc.dylib` (`.so` on Linux), built from athrill-device
   against the Hakoniwa Drone release of step 2
   ([athrill-device's README](https://github.com/hakoniwalab/athrill-device#build-the-device)):
 
@@ -329,7 +329,7 @@ cmake -S athrill-device/board/common -B athrill-device/build-stm32-inproc -DCMAK
 cmake --build athrill-device/build-stm32-inproc -j
 ```
 
-- `HAKO_DRONE_ROOT`: the unpacked release (`hakoniwa-drone-core`, with `mac.zip`).
+- `HAKO_DRONE_ROOT`: the unpacked release (`hakoniwa-drone-core`, with `mac.zip`, or `lnx.zip` on Linux).
 - `HAKO_AIRCRAFT_CONFIG_PATH`: the airframe. PX4 flies Hakoniwa Drone's `config/drone/x500-athrill-px4`; ArduPilot
   flies the example's `x500-athrill-ardupilot`.
 
