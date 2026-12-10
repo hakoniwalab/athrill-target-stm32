@@ -22,6 +22,7 @@ ATHRILL_ARM_COMMON_COMMIT=$(_athrill_v athrill-arm-common)
 ATHRILL_DEVICE_COMMIT=$(_athrill_v athrill-device)
 SLJIT_COMMIT=$(_athrill_v sljit)
 HAKONIWA_DRONE_RELEASE=$(_athrill_v hakoniwa-drone-core)
+PX4BENCH_COMMIT=$(_athrill_v px4bench)
 case "$(uname -s)" in
 Darwin) HAKONIWA_DRONE_ZIP=mac.zip; HAKONIWA_DRONE_BIN=mac/mac ;;
 MINGW*|MSYS*) HAKONIWA_DRONE_ZIP=win.zip; HAKONIWA_DRONE_BIN=win/win ;;

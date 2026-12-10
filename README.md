@@ -261,6 +261,13 @@ On the Mac (M2 Pro) PX4 v1.17.0 SIH hovered at RTF 2.22 with QGroundControl and 
 the SIH scenario with the JIT and tick skip is in [Faster](#faster-a-block-jit-and-tick-skip))
 ([docs/performance.md](docs/performance.md)).
 
+### PX4's own bench tests
+
+PX4's bench-test suite, [px4bench](https://docs.px4.io/main/en/test_and_ci/bench_testing.html), qualifies firmware
+on a real board: boot health, parameter, mission and log stress, reboots and a mission flight. It runs unchanged on
+Athrill over TCP, with PX4's SIH or with the Hakoniwa Drone in process, where the flight goes through the
+firmware's own sensor drivers: [docs/px4bench.md](docs/px4bench.md).
+
 ## Debugging with GDB or LLDB
 
 `athrill3 -g<port>` starts a GDB remote server. Break in a PX4, ArduPilot or Zephyr driver, step, read the
@@ -320,6 +327,7 @@ comparison above, on ArduCopter; against QEMU, none. Feedback on test cases, mis
 - [Testing](docs/testing.md), [verification](docs/verification.md), [performance](docs/performance.md)
 - [ArduPilot and Renode](docs/ardupilot.md), [virtual time and the clock skip](docs/time-skip.md)
 - [DShot ESCs](docs/dshot.md): DShot600, ESC telemetry and motor-fault injection with Hakoniwa Drone
+- [PX4 bench tests](docs/px4bench.md): px4bench, PX4's board qualification suite, with SIH and with Hakoniwa Drone
 - [Speed and fidelity](docs/speed-and-fidelity.md): how Athrill is made fast, and what its device models reproduce
 
 `src/cpu/decoder/t32_decode16.{h,c}` and `t32_decode32.{h,c}` are generated from Arm's Architecture Machine Readable
