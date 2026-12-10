@@ -159,7 +159,40 @@ Stop PX4 with Ctrl+C in the first terminal.
 
 ## Measured
 
-RESULTS
+Apple M2 Pro, release v1.0.0 (`athrill3` and `px4_fmu-v5_default.elf`, PX4 v1.17.0), px4bench `d587638`, the fast
+link, the commands of this page as written (2026-12-11):
+
+| px4bench test | SIH | Hakoniwa in process |
+| --- | --- | --- |
+| `boot_health` | PASS, 4.7 s | PASS, 2.4 s |
+| `param_stress` | FAIL, 1 of 4 checks (`persistence_save`, see below) | the same |
+| `mission_stress` | PASS, 11.9 s | PASS, 5.9 s |
+| `storage_stress` | SKIP (no `sd_bench` / `sd_stress`) | SKIP |
+| `log_transfer` | PASS, 0.80 MB at 37.6 KB/s | PASS, 1.20 MB at 77.0 KB/s |
+| `reboot_loop` | PASS, 10 reboots in 53.8 s | PASS, 46.9 s |
+| `flight_mission` | PASS, 15 checks, 282.7 s | (skipped: SIH only) |
+| `flight_mission_physics.py` | | PASS 3 of 3, 12 checks each, 102 to 105 s |
+
+The flight on the Hakoniwa Drone, 3 runs, each from a fresh start: airborne in 6.7 / 6.9 / 8.1 s, landed 24.1 /
+25.8 / 24.6 s after the last waypoint, disarmed 1.1 / 1.3 / 1.4 s after touchdown, the flight's 4.3 MB log
+downloaded in 59.3 / 59.1 / 58.4 s. The navigator's stack after the flight: 1740 of 2144 bytes.
+
+**`param_stress` fails on PX4 v1.17.0, with a board too.** px4bench reads `param show` lines with three flags
+(`x + l SDLOG_UTC_OFFSET ...`, `l` = locked), the format of PX4's main branch. PX4 v1.17.0 prints two
+(`x + SDLOG_UTC_OFFSET ...`), so px4bench finds no line and reports the marker as not saved. The marker is saved:
+`nsh.py 'param show SDLOG_UTC_OFFSET'` shows it with `+`. The other three checks of the test pass.
+
+PX4's messages at start, explained:
+
+- `px4io` (`IO refused to reboot`, `check CRC failed`, `error updating PX4IO`): the board's IO co-processor is not
+  emulated.
+- `bsondump: open '/fs/mtd_caldata' failed`: the board has no factory calibration partition.
+- `ist8310: no instance started`: no external magnetometer on this board's Devicetree (Hakoniwa only).
+- `MAG #0 failed: STALE!` (twice, Hakoniwa only): the magnetometer's first samples while the sensors settle; it
+  arms and flies after it.
+- `WARNING: invalid sea-level atmosphere; keeping previous values` (once, Hakoniwa only): printed by the Hakoniwa
+  Drone barometer model at start, not by Athrill or PX4 (athrill-device lists it the same way in its regression
+  checks).
 
 ## What it shows, and what it does not
 
