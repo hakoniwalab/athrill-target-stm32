@@ -3,7 +3,8 @@
 
     nsh.py [--bench px4bench/Tools/bench_test] [--connection tcp:127.0.0.1:5760] COMMAND...
 
-Each command's output is printed after a '### command' line. Needs pymavlink.
+Each command's output is printed after a '### command' line. 'reboot' is sent last
+without waiting for an answer (PX4 restarts and the link drops). Needs pymavlink.
 """
 import argparse
 import os
@@ -28,11 +29,18 @@ def main():
         return 1
     try:
         for command in args.commands:
-            out, _ = shell.run(command, timeout=60)
             print('### ' + command)
+            if command.split()[0] == 'reboot':
+                # PX4 restarts at once and never answers; the link drops.
+                shell.run(command, timeout=2)
+                return 0
+            out, _ = shell.run(command, timeout=60)
             print(out.replace('\x1b[K', '').rstrip())
     finally:
-        shell.close()
+        try:
+            shell.close(drain=0.2)
+        except Exception:
+            pass
     return 0
 
 
