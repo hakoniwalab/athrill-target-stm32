@@ -22,6 +22,7 @@
 #include "device.h"
 #include "mpu.h"
 #include "std_errno.h"
+#include "target_console_input.h"
 #include "target_cpu.h"
 #include "arm_common/arm_m_types.h"
 #include "target_host.h"
@@ -48,6 +49,12 @@ static std_bool destroy_registered;
 
 static char plugin_mappings[MAX_PLUGINS][MAX_PLUGIN_MAPPING];
 
+static std_bool stm32_console_read(void *context, uint32 channel, uint64 since, uint8 *data)
+{
+	(void)context;
+	return (channel == 0U) ? cpuemu_console_input_read(since, data) : FALSE;
+}
+
 static const AthrillDeviceTargetOps target_ops = {
 	ATHRILL_DEVICE_ABI_MAJOR, ATHRILL_DEVICE_ABI_MINOR, sizeof(AthrillDeviceTargetOps),
 	/* REQUIRED operations: target_host.c */
@@ -67,7 +74,9 @@ static const AthrillDeviceTargetOps target_ops = {
 	/* ABI 1.10 REQUIRED operations: target_host.c */
 	stm32_host_console_write, stm32_host_end_batch,
 	/* ABI 1.23 REQUIRED operation: target_host.c */
-	stm32_host_request_system_reset
+	stm32_host_request_system_reset,
+	/* ABI 1.25: clock-stamped terminal input */
+	stm32_console_read
 };
 
 static uint32 collect_host_values(AthrillDeviceHostValue values[MAX_HOST_VALUES])
@@ -242,4 +251,14 @@ std_bool stm32_device_tree_console_input(uint8 data)
 {
 	return (device_tree_runtime != NULL &&
 		athrill_device_console_input(device_tree_runtime, 0U, data) == 0) ? TRUE : FALSE;
+}
+
+std_bool target_console_input_supported(void)
+{
+	return (device_tree_runtime != NULL) ? TRUE : FALSE;
+}
+
+void target_console_input_arrived(void)
+{
+	(void)athrill_device_console_arrived(device_tree_runtime, 0U);
 }

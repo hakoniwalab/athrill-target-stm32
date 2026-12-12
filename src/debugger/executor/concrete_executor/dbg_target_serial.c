@@ -1,19 +1,9 @@
 #include "concrete_executor/target/dbg_target_serial.h"
 #include "device_tree.h"
 #include "std_errno.h"
-#include "target_console_input.h"
 #include <stdio.h>
 
 static std_bool serial_escape;
-
-std_bool target_console_input_supported(void)
-{
-	return FALSE;
-}
-
-void target_console_input_arrived(void)
-{
-}
 
 /* The debugger's serial input to the console UART; \\n and \\r stand for newline and return. */
 Std_ReturnType dbg_serial_in(uint8 c, uint8 d)
