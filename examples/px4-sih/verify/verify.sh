@@ -152,7 +152,7 @@ cd "$WORK/golden"
 cp "$EXAMPLE/memory.txt" "$EXAMPLE/first-boot.nsh" .
 sed '/^DEVICE_CONFIG_STM32_UART2_TCP_/d' "$EXAMPLE/first-boot-config.txt" > first-boot-config.txt
 append_device_tree first-boot-config.txt
-cp "$EXAMPLE/make-sd-image.sh" . && ./make-sd-image.sh > /dev/null
+cp "$EXAMPLE/make-sd-image.sh" "$EXAMPLE/sd_image.py" . && ./make-sd-image.sh > /dev/null
 echo "golden images: first boot (SYS_AUTOSTART 1100)"
 "$ATHRILL" -c1 -m memory.txt -d first-boot-config.txt -t 4000000000 "$ELF" > first-boot.log 2>&1 || true
 grep -q "SYS_AUTOSTART: curr: 0 -> new: 1100" first-boot.log

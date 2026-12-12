@@ -1,6 +1,10 @@
 fram.bin
+fram.params
+baud-params.nsh
 sd.img
 *.log
 log.txt
 sd.img.new
+sd.img.*.new
 *.run
+__pycache__/
