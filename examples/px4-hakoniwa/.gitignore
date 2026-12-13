@@ -7,3 +7,12 @@ memory-hakoniwa.txt
 log.txt
 device_config-run.txt
 first-boot-config-run.txt
+__pycache__/
+sd.img.blank.*.new
+fram.bin.bak
+fram.params
+fram.params.tmp
+baud-params.nsh
+baud-params-config.run
+takeoff.nsh
+x500-gps/drone_log*/
