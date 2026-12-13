@@ -123,6 +123,9 @@ more, and [docs/hakoniwa.md](docs/hakoniwa.md#ardupilot) flies it.
 
 ## Fly in Hakoniwa (Processor-in-the-Loop)
 
+Download one quickstart archive for your OS to fly the PX4 x500 and watch its telemetry in Hawkeye or
+QGroundControl. The archive runs without the Business Pack. See the [PX4 and Hakoniwa quickstart](docs/px4-hakoniwa-quickstart.md).
+
 The firmware's own drivers read the emulated IMU, barometer, magnetometer and GPS chips. Their samples come from
 the [Hakoniwa Drone](https://github.com/toppers/hakoniwa-drone-core) x500 in MuJoCo. The firmware's PWM outputs go
 back as motor commands, in lockstep. Two ways to connect:

@@ -14,7 +14,8 @@ import time
 
 
 DIRECTORY = Path(__file__).resolve().parent
-REPO = DIRECTORY.parents[1]
+REPO = DIRECTORY.parent.parent
+BUNDLED_DRONE = DIRECTORY / "hakoniwa-drone-core"
 FIRST_BOOT_LIMIT = "8640000000"
 BAUD_BOOT_LIMIT = "4000000000"
 BAUD_RATES = (
@@ -68,6 +69,7 @@ def locate_files(args):
     athrill = "athrill3.exe" if os.name == "nt" else "athrill3"
     suffix = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
     device = f"libhako_sensor_device_inproc{suffix}"
+    platform_dir = {"win32": "win", "darwin": "mac"}.get(sys.platform, "lnx")
 
     args.elf = find_path("PX4 ELF", "the positional ELF argument", [args.elf])
     athrill_paths = [args.athrill] if args.athrill else [DIRECTORY / athrill, REPO / "build" / athrill]
@@ -75,11 +77,13 @@ def locate_files(args):
     if not os.access(args.athrill, os.X_OK):
         raise RuntimeError(f"Athrill path is not executable: {args.athrill.as_posix()}. Set --athrill.")
 
-    device_paths = [args.device] if args.device else [DIRECTORY / device, device_dir / "build-stm32-inproc" / device]
+    device_paths = [args.device] if args.device else [
+        DIRECTORY / device, BUNDLED_DRONE / platform_dir / device, device_dir / "build-stm32-inproc" / device,
+    ]
     args.device = find_path("In-process Hakoniwa sensor device",
                             "--device (or ATHRILL_DEVICE_DIR for its build)", device_paths)
     drone = args.drone or os.environ.get("HAKO_DRONE_ROOT")
-    drone_paths = [drone] if drone else [DIRECTORY / "hakoniwa-drone-core", REPO.parent / "hakoniwa-drone-core"]
+    drone_paths = [drone] if drone else [BUNDLED_DRONE, REPO.parent / "hakoniwa-drone-core"]
     args.drone = find_path("Hakoniwa Drone release", "--drone or HAKO_DRONE_ROOT", drone_paths, Path.is_dir)
     airframe = args.airframe or os.environ.get("HAKO_AIRCRAFT_CONFIG_PATH") or DIRECTORY / "x500-gps"
     args.airframe = find_path("Hakoniwa airframe", "--airframe or HAKO_AIRCRAFT_CONFIG_PATH", [airframe], Path.exists)
@@ -118,7 +122,13 @@ def parse_args():
 def make_x500_sd_image(image):
     if image.exists():
         return
-    spec = importlib.util.spec_from_file_location("sd_image", DIRECTORY.parent / "px4-sih" / "sd_image.py")
+    helper = DIRECTORY / "sd_image.py"
+    params = DIRECTORY / "x500-hakoniwa-params.sh"
+    if not helper.is_file():
+        helper = DIRECTORY.parent / "px4-sih" / "sd_image.py"
+    if not params.is_file():
+        params = REPO / "docs" / "px4" / "x500-hakoniwa-params.sh"
+    spec = importlib.util.spec_from_file_location("sd_image", helper)
     sd_image = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sd_image)
 
@@ -128,7 +138,7 @@ def make_x500_sd_image(image):
         sd_image.make_sd_image(blank)
         result = subprocess.run([
             Path(sys.executable).as_posix(), (DIRECTORY / "put-sd-file.py").as_posix(), blank.as_posix(),
-            (REPO / "docs" / "px4" / "x500-hakoniwa-params.sh").as_posix(), "X500.SH",
+            params.as_posix(), "X500.SH",
         ])
         if result.returncode:
             raise RuntimeError(f"could not install X500.SH in {blank.as_posix()}")
@@ -147,11 +157,30 @@ def write_config(template, output, settings, extra=None):
     output.write_bytes(config)
 
 
-def write_flight_config(args, config, board, nsh):
+def config_path(path, cwd):
+    # Athrill tokenizes configuration values at spaces, commas and colons.
+    # Paths within the archive can be relative to the emulator's working directory.
+    if cwd in (DIRECTORY, BUNDLED_DRONE) and DIRECTORY in path.parents:
+        # The './' also makes dlopen resolve plugin paths from the working directory.
+        return "./" + Path(os.path.relpath(path, cwd)).as_posix()
+    return path.as_posix()
+
+
+def board_config(args, cwd):
+    device = config_path(args.device, cwd)
+    return {
+        "DEVICE_CONFIG_STM32_FRAM_FILE": config_path(DIRECTORY / "fram.bin", cwd),
+        "DEVICE_CONFIG_STM32_SDCARD_IMAGE": config_path(DIRECTORY / "sd.img", cwd),
+        "DEVICE_CONFIG_DEVICE_TREE": config_path(args.dtb, cwd),
+        "DEVICE_CONFIG_DEVICE_PLUGIN_0": f"hakoniwa%2Csensor-device={device}",
+    }
+
+
+def write_flight_config(args, config, nsh):
     settings = {
-        **board,
+        **board_config(args, args.drone),
         "DEVICE_CONFIG_STM32_UART2_TCP_PORT": args.tcp,
-        "HAKO_AIRCRAFT_CONFIG_PATH": args.airframe.as_posix(),
+        "HAKO_AIRCRAFT_CONFIG_PATH": config_path(args.airframe, args.drone),
         "HAKO_AIRCRAFT_WORKER": 1,
         "DEVICE_CONFIG_STM32_JIT": 1,
         "DEVICE_CONFIG_DEVICE_TICK_SKIP": 1,
@@ -161,14 +190,19 @@ def write_flight_config(args, config, board, nsh):
         for index, peer in enumerate(args.udp or DEFAULT_PEERS, start=1):
             settings[f"DEVICE_CONFIG_STM32_UART2_UDP_PEER_{index}"] = peer
     if nsh is not None:
-        settings["DEVICE_CONFIG_STM32_UART_RX_FILE"] = nsh.as_posix()
+        settings["DEVICE_CONFIG_STM32_UART_RX_FILE"] = config_path(nsh, args.drone)
     write_config("device_config.txt", config, settings, args.config)
 
 
 def child_environment(args):
     env = os.environ.copy()
     # On macOS the sensor device finds libhako_service_c via @loader_path.
-    if os.name == "nt":
+    if sys.platform.startswith("linux") and args.device.parent == BUNDLED_DRONE / "lnx":
+        paths = [args.device.parent.as_posix()]
+        if env.get("LD_LIBRARY_PATH"):
+            paths.append(env["LD_LIBRARY_PATH"])
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(paths)
+    elif os.name == "nt":
         # The Windows ZIP puts DLLs under win/. Some installs collect them under lib/.
         paths = [args.device.parent.as_posix()]
         for name in ("win", "lib"):
@@ -199,7 +233,8 @@ def first_boot(args, fram, board, env):
     config = DIRECTORY / "first-boot-config-run.txt"
     log = DIRECTORY / "first-boot.log"
     nsh = DIRECTORY / "first-boot.nsh"
-    write_config("first-boot-config.txt", config, {**board, "DEVICE_CONFIG_STM32_UART_RX_FILE": nsh.as_posix()})
+    write_config("first-boot-config.txt", config,
+                 {**board, "DEVICE_CONFIG_STM32_UART_RX_FILE": config_path(nsh, DIRECTORY)})
     report(args, "first boot: SYS_AUTOSTART 4019 (x500) into fram.bin (a few minutes) ...")
     try:
         console = short_boot(args, config, log, FIRST_BOOT_LIMIT, env)
@@ -232,7 +267,8 @@ def apply_parameters(args, fram, stamp, board, env):
     script += "param save\n"
     script += "".join(f"param show {name}\n" for name in params)
     nsh.write_bytes(script.encode("ascii"))
-    write_config("first-boot-config.txt", config, {**board, "DEVICE_CONFIG_STM32_UART_RX_FILE": nsh.as_posix()})
+    write_config("first-boot-config.txt", config,
+                 {**board, "DEVICE_CONFIG_STM32_UART_RX_FILE": config_path(nsh, DIRECTORY)})
 
     backup = fram.with_suffix(".bin.bak")
     pending_stamp = stamp.with_suffix(".params.tmp")
@@ -374,12 +410,7 @@ def main():
     fram = DIRECTORY / "fram.bin"
     stamp = DIRECTORY / "fram.params"
     image = DIRECTORY / "sd.img"
-    board = {
-        "DEVICE_CONFIG_STM32_FRAM_FILE": fram.as_posix(),
-        "DEVICE_CONFIG_STM32_SDCARD_IMAGE": image.as_posix(),
-        "DEVICE_CONFIG_DEVICE_TREE": args.dtb.as_posix(),
-        "DEVICE_CONFIG_DEVICE_PLUGIN_0": f"hakoniwa%2Csensor-device={args.device.as_posix()}",
-    }
+    board = board_config(args, DIRECTORY)
     make_x500_sd_image(image)
     if not fram.exists():
         # A stamp from a previous F-RAM image no longer applies.
@@ -391,7 +422,7 @@ def main():
     if nsh is not None:
         nsh.write_bytes(b"")
     config = DIRECTORY / "device_config-run.txt"
-    write_flight_config(args, config, board, nsh)
+    write_flight_config(args, config, nsh)
 
     report(args, f"PX4 on Athrill with the Hakoniwa x500 in process; {link_description(args)}")
     return run_foreground(command(args, config, "-1"), args.drone, env, nsh)

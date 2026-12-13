@@ -1,0 +1,214 @@
+name: PX4 on Athrill quickstart
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-arm64
+            drone: mac
+            athrill: build-quickstart/athrill3
+            device: build-quickstart-device/libhako_sensor_device_inproc.dylib
+            extension: tar.xz
+          - runner: ubuntu-24.04
+            platform: linux-x86_64
+            drone: lnx
+            athrill: build-quickstart/athrill3
+            device: build-quickstart-device/libhako_sensor_device_inproc.so
+            extension: tar.xz
+          - runner: windows-2022
+            platform: windows-x64
+            drone: win
+            athrill: build-quickstart/Release/athrill3.exe
+            device: build-quickstart-device/Release/hako_sensor_device_inproc.dll
+            extension: zip
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: athrill-target-stm32
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read pinned versions
+        id: versions
+        run: |
+          . athrill-target-stm32/tools/versions.sh
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version=$GITHUB_REF_NAME
+          else
+            version=$(git -C athrill-target-stm32 rev-parse --short HEAD)
+          fi
+          {
+            echo "version=$version"
+            echo "firmware=$ATHRILL_RELEASE"
+            echo "athrill=$ATHRILL_COMMIT"
+            echo "arm_common=$ATHRILL_ARM_COMMON_COMMIT"
+            echo "device=$ATHRILL_DEVICE_COMMIT"
+            echo "sljit=$SLJIT_COMMIT"
+            echo "drone=$HAKONIWA_DRONE_RELEASE"
+            echo "hako_core=$(cat athrill-target-stm32/examples/px4-hakoniwa/hakoniwa-core-pro-revision.txt)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: toppers/athrill
+          ref: ${{ steps.versions.outputs.athrill }}
+          path: athrill
+      - uses: actions/checkout@v4
+        with:
+          repository: hakoniwalab/athrill-arm-common
+          ref: ${{ steps.versions.outputs.arm_common }}
+          path: athrill-arm-common
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: hakoniwalab/athrill-device
+          ref: ${{ steps.versions.outputs.device }}
+          path: athrill-device
+      - uses: actions/checkout@v4
+        with:
+          repository: zherczeg/sljit
+          ref: ${{ steps.versions.outputs.sljit }}
+          path: sljit
+      - name: Install libyaml and pkg-config
+        if: runner.os != 'Windows'
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq libyaml-dev pkg-config
+          else
+            brew install libyaml pkg-config
+          fi
+      - name: Build athrill3 with static libyaml, JIT and tick skip
+        run: |
+          options=()
+          if [ "$RUNNER_OS" = Windows ]; then
+            vcpkg=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")
+            workspace=$(cygpath -m "$PWD")
+            options=(-G 'Visual Studio 17 2022' -A x64
+              "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake"
+              -DVCPKG_TARGET_TRIPLET=x64-windows-static
+              "-DATHRILL_DEVICE_YAML_STATIC=$workspace/build-quickstart/vcpkg_installed/x64-windows-static/lib/yaml.lib")
+          elif [ "$RUNNER_OS" = macOS ]; then
+            options=(-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0)
+          fi
+          cmake -S athrill-target-stm32 -B build-quickstart -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DATHRILL_DEVICE_STATIC_YAML=ON -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON "${options[@]}"
+          cmake --build build-quickstart --config Release --target athrill3 --parallel
+      - uses: actions/checkout@v4
+        with:
+          repository: toppers/hakoniwa-drone-core
+          ref: ${{ steps.versions.outputs.drone }}
+          path: hakoniwa-drone-core
+      - uses: actions/checkout@v4
+        with:
+          repository: hakoniwalab/hakoniwa-core-pro
+          ref: ${{ steps.versions.outputs.hako_core }}
+          path: hakoniwa-core-pro
+          submodules: recursive
+      - name: Fetch published firmware and Drone binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PX4_RELEASE: ${{ steps.versions.outputs.firmware }}
+          DRONE_RELEASE: ${{ steps.versions.outputs.drone }}
+          DRONE_ZIP: ${{ matrix.drone }}.zip
+        run: |
+          . athrill-target-stm32/tools/versions.sh
+          mkdir -p quickstart-inputs
+          gh release download "$PX4_RELEASE" --repo hakoniwalab/athrill-target-stm32 \
+            --pattern px4_fmu-v5_default.elf --pattern SHA256SUMS --dir quickstart-inputs
+          gh release download "$DRONE_RELEASE" --repo toppers/hakoniwa-drone-core \
+            --pattern "$DRONE_ZIP" --pattern "$DRONE_ZIP.sha256" --dir quickstart-inputs
+          # Verify the Drone binaries before linking against them. The packager verifies both assets again.
+          (cd quickstart-inputs && athrill_sha256 -c "$DRONE_ZIP.sha256")
+          python -m zipfile -e "quickstart-inputs/$DRONE_ZIP" hakoniwa-drone-core
+          git -C hakoniwa-drone-core submodule update --init thirdparty/glm
+      - name: Build the Hakoniwa Core SDK for the sensor device
+        run: |
+          workspace=$PWD
+          options=()
+          if [ "$RUNNER_OS" = Windows ]; then
+            workspace=$(cygpath -m "$PWD")
+            options=(-G 'Visual Studio 17 2022' -A x64)
+          elif [ "$RUNNER_OS" = macOS ]; then
+            options=(-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0)
+          fi
+          cmake -S hakoniwa-core-pro -B build-quickstart-core -DCMAKE_BUILD_TYPE=Release \
+            "-DCMAKE_INSTALL_PREFIX=$workspace/hako-sdk" -DHAKO_CORE_CONFIG_INSTALL_DIR=etc/hakoniwa \
+            -DHAKO_CORE_PRO_BUILD_COMMAND=OFF -DHAKO_CORE_PRO_BUILD_EXAMPLES=OFF \
+            -DHAKO_CORE_PRO_BUILD_PYTHON_BINDINGS=OFF -DHAKO_ENABLE_GTEST=OFF "${options[@]}"
+          cmake --build build-quickstart-core --config Release --parallel
+          cmake --install build-quickstart-core --config Release
+      - name: Build the in-process sensor device
+        run: |
+          workspace=$PWD
+          options=()
+          if [ "$RUNNER_OS" = Windows ]; then
+            workspace=$(cygpath -m "$PWD")
+            options=(-G 'Visual Studio 17 2022' -A x64)
+            echo '::warning::The pinned athrill-device and Hakoniwa Drone v5.2.0 Windows import libraries require upstream H2 fixes to build the in-process device.'
+          elif [ "$RUNNER_OS" = macOS ]; then
+            options=(-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0)
+          else
+            options=(-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN')
+          fi
+          cmake -S athrill-device/board/common -B build-quickstart-device -DCMAKE_BUILD_TYPE=Release \
+            "-DCMAKE_PREFIX_PATH=$workspace/hako-sdk" -DATHRILL_ADDRESS_WIDTH=32 \
+            "-DATHRILL_SOURCE_DIR=$workspace/athrill" -DHAKO_SENSOR_DEVICE_BUILD_INPROC=ON \
+            "-DHAKO_DRONE_ROOT=$workspace/hakoniwa-drone-core" \
+            "-DHAKO_PDU_REGISTRY_DIR=$workspace/hakoniwa-core-pro/hakoniwa-pdu-registry" \
+            "-DHAKO_NLOHMANN_JSON_INCLUDE_DIR=$workspace/build-quickstart-core/_deps/json-src/single_include" \
+            "${options[@]}"
+          cmake --build build-quickstart-device --config Release --target hako_sensor_device_inproc --parallel
+      - name: Collect license files
+        run: |
+          . athrill-target-stm32/tools/versions.sh
+          mkdir -p quickstart-inputs/licenses
+          curl -fsSL https://www.toppers.jp/en/license.html -o quickstart-inputs/TOPPERS.html
+          curl -fsSL https://raw.githubusercontent.com/PX4/PX4-Autopilot/v1.17.0/LICENSE -o quickstart-inputs/PX4.txt
+          echo '4f486239f62804b2190ff52b3005f087cf1033342012152e6383bdad6b891cc4  quickstart-inputs/PX4.txt' | athrill_sha256 -c -
+          cp athrill-arm-common/LICENSE quickstart-inputs/licenses/athrill-arm-common.txt
+          cp athrill-device/LICENSE quickstart-inputs/licenses/athrill-device.txt
+          cp athrill-device/LICENSES/BSD-2-Clause-libfdt.txt quickstart-inputs/licenses/libfdt.txt
+          cp sljit/LICENSE quickstart-inputs/licenses/sljit.txt
+          cp hakoniwa-core-pro/LICENSE quickstart-inputs/licenses/hakoniwa-core-pro.txt
+          case "$RUNNER_OS" in
+            Linux) yaml_license=/usr/share/doc/libyaml-0-2/copyright ;;
+            macOS) yaml_license=$(brew --prefix libyaml)/License ;;
+            Windows) yaml_license=build-quickstart/vcpkg_installed/x64-windows-static/share/libyaml/copyright ;;
+          esac
+          cp "$yaml_license" quickstart-inputs/licenses/libyaml.txt
+      - name: Package the quickstart
+        env:
+          QUICKSTART_VERSION: ${{ steps.versions.outputs.version }}
+        run: |
+          python athrill-target-stm32/tools/package-quickstart.py \
+            --os '${{ matrix.platform }}' --version "$QUICKSTART_VERSION" --output-dir dist \
+            --athrill '${{ matrix.athrill }}' --device '${{ matrix.device }}' \
+            --dtb athrill-device/boards/pixhawk4/pixhawk4-hakoniwa.dtb --bindings athrill-device/spec/bindings \
+            --elf quickstart-inputs/px4_fmu-v5_default.elf --elf-sha256 quickstart-inputs/SHA256SUMS \
+            --drone-source hakoniwa-drone-core --drone-runtime-dir hako-sdk/lib \
+            --drone-zip 'quickstart-inputs/${{ matrix.drone }}.zip' \
+            --drone-sha256 'quickstart-inputs/${{ matrix.drone }}.zip.sha256' \
+            --athrill-license quickstart-inputs/TOPPERS.html --px4-license quickstart-inputs/PX4.txt \
+            --license-dir quickstart-inputs/licenses
+      - uses: actions/upload-artifact@v4
+        with:
+          name: athrill-px4-hakoniwa-${{ steps.versions.outputs.version }}-${{ matrix.platform }}
+          path: dist/athrill-px4-hakoniwa-${{ steps.versions.outputs.version }}-${{ matrix.platform }}.${{ matrix.extension }}*
+          if-no-files-found: error
+          compression-level: 0
