@@ -70,6 +70,14 @@ def verified_input(source, checksum, scratch):
     return path
 
 
+def unused_drone_file(name):
+    """The launcher loads only the Drone shared libraries; leave out its programs and link-time files."""
+    if len(name.parts) != 2:
+        return False
+    file = name.name
+    return (file.startswith(("mac-", "linux-", "win-")) or file.endswith((".a", ".lib", ".exp", ".pdb")))
+
+
 def extract_drone(archive, root, platform_dir):
     with zipfile.ZipFile(archive) as source:
         for entry in source.infolist():
@@ -78,6 +86,8 @@ def extract_drone(archive, root, platform_dir):
             if (not name.parts or name.parts[0] != platform_dir or ".." in name.parts
                     or "\\" in entry.filename or ":" in entry.filename or stat.S_ISLNK(mode)):
                 raise ValueError(f"unexpected entry in the Drone ZIP: {entry.filename}")
+            if not entry.is_dir() and unused_drone_file(name):
+                continue
             path = Path(source.extract(entry, root))
             if not entry.is_dir() and mode & 0o111:
                 path.chmod(0o755)
