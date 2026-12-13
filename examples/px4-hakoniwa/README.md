@@ -16,7 +16,7 @@ Run `python3 run.py` from this directory to start PX4 with the Hakoniwa Drone x5
 | `--no-real-time`, `--config FILE` | Disable real-time pacing or append extra device configuration. |
 
 Use `DEVICE_CONFIG_DEVICE_TREE` to select a DTB and `ATHRILL_DEVICE_DIR` to point to an `athrill-device`
-checkout. The first launch creates `sd.img` and saves the x500 parameters in `fram.bin`. Remove both files
+checkout. The first launch creates `sd.img` and saves the x500 parameters in `fram.bin`. It then sets `SER_TEL1_BAUD`, `MAV_0_RATE 0` and `EKF2_HGT_REF 0` (the barometer as the height reference, because the GPS drifts) and keeps them in `fram.params`. Remove both files
 to rebuild them with the current tune. Use `run.sh` for aircraft-service mode.
 
 ## SD card logs

@@ -217,7 +217,9 @@ def first_boot(args, fram, board, env):
 
 
 def apply_parameters(args, fram, stamp, board, env):
-    params = {"SER_TEL1_BAUD": args.baud, "MAV_0_RATE": 0}
+    # EKF2_HGT_REF 0: the barometer is the height reference. With the GPS (the shared x500 tune's 1), the realistic
+    # GPS drift of x500-gps pulls the estimated height, and the x500 lands about 0.9 m above the ground.
+    params = {"SER_TEL1_BAUD": args.baud, "MAV_0_RATE": 0, "EKF2_HGT_REF": 0}
     requested = "".join(f"{name} {value}\n" for name, value in params.items())
     if stamp.exists() and stamp.read_text(encoding="ascii", errors="replace").split() == requested.split():
         return
@@ -248,7 +250,7 @@ def apply_parameters(args, fram, stamp, board, env):
         pending_stamp.replace(stamp)
     except (OSError, RuntimeError) as error:
         backup.replace(fram)
-        raise RuntimeError(f"baud configuration failed ({error}). See {log.as_posix()}") from error
+        raise RuntimeError(f"parameter configuration failed ({error}). See {log.as_posix()}") from error
     except KeyboardInterrupt:
         backup.replace(fram)
         raise
