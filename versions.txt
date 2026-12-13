@@ -5,7 +5,7 @@
 #   athrill ... sljit     the commits that release and main build from (the CI checks them out)
 #   hakoniwa-drone-core   the Hakoniwa Drone release the Hakoniwa docs use
 #   px4bench              the PX4-Autopilot commit whose Tools/bench_test docs/px4bench.md runs
-athrill-target-stm32 v1.0.0
+athrill-target-stm32 v1.1.0
 zephyr-samples v0.3.0
 athrill c5e1cd6a3a222f57c10794426134aeb604cf2f21
 athrill-arm-common fbfc3c9062afe6fcc51efa83b545dd11a6eb3e1d
