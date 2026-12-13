@@ -1,0 +1,174 @@
+# Fly PX4 on Athrill with Hakoniwa Drone
+
+## 1. What you get
+
+One archive contains `athrill3`, the PX4 firmware ELF for the Pixhawk 4, and the Hakoniwa Drone x500 simulator.
+Athrill runs the PX4 ELF on an emulated Pixhawk 4 and simulates the x500 in the same process. The launcher
+configures the board to send MAVLink telemetry to your viewer. You can run it without the Business Pack.
+
+## 2. Requirements
+
+- **macOS arm64 (Apple silicon).** The bundled Hakoniwa Drone v5.2.0 libraries currently require macOS 27.2
+  or later.
+- **Linux x86-64.** Ubuntu 24.04, including Ubuntu 24.04 in WSL2.
+- **Windows 11 x64.** Use PowerShell and make sure the `py` launcher is available.
+- **Python 3.12 or later** and about 1 GiB of free disk space for the SD card image.
+- **Viewer.** Install [PX4 Hawkeye](https://github.com/PX4/Hawkeye/releases). You can also use
+  [QGroundControl](https://docs.qgroundcontrol.com/Stable_V5.1/en/qgc-user-guide/getting_started/download_and_install.html).
+
+## 3. Download and verify
+
+Open the [Athrill STM32 releases](https://github.com/hakoniwalab/athrill-target-stm32/releases). Under **Assets**,
+download the archive for your OS and the matching file with `.sha256` appended to the archive name. Save both
+files in the same folder. In every filename and command below, replace `<version>` with the release tag,
+including its leading `v`.
+
+<!-- TODO: Fill in <version> with the release tag when the quickstart assets are published. -->
+
+Open a terminal in the download folder. On WSL2, put the files in your Ubuntu home directory and use the Ubuntu
+terminal.
+
+**macOS**
+
+```sh
+shasum -a 256 -c 'athrill-px4-hakoniwa-<version>-macos-arm64.tar.xz.sha256'
+```
+
+**Linux and WSL2**
+
+```sh
+sha256sum -c 'athrill-px4-hakoniwa-<version>-linux-x86_64.tar.xz.sha256'
+```
+
+On macOS and Linux, continue when the check prints `OK`.
+
+**Windows PowerShell**
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath 'athrill-px4-hakoniwa-<version>-windows-x64.zip'
+```
+
+Open `athrill-px4-hakoniwa-<version>-windows-x64.zip.sha256` in a text editor. Continue if the printed hash matches
+the first value in the file. Hexadecimal letter case can differ.
+
+## 4. Unpack and run
+
+**macOS**
+
+```sh
+tar -xf 'athrill-px4-hakoniwa-<version>-macos-arm64.tar.xz'
+```
+
+```sh
+cd 'athrill-px4-hakoniwa-<version>-macos-arm64'
+```
+
+**Linux and WSL2**
+
+```sh
+tar -xf 'athrill-px4-hakoniwa-<version>-linux-x86_64.tar.xz'
+```
+
+```sh
+cd 'athrill-px4-hakoniwa-<version>-linux-x86_64'
+```
+
+On macOS, Linux, and WSL2, start the launcher from the unpacked folder.
+
+```sh
+python3 run.py
+```
+
+**Windows PowerShell**
+
+```powershell
+Expand-Archive -LiteralPath 'athrill-px4-hakoniwa-<version>-windows-x64.zip' -DestinationPath .
+```
+
+```powershell
+Set-Location -LiteralPath 'athrill-px4-hakoniwa-<version>-windows-x64'
+```
+
+```powershell
+py run.py
+```
+
+The first launch creates `sd.img` and saves the x500 parameters in `fram.bin`. Allow a few minutes for the first
+boot. The launcher prints these lines as it sets up and starts PX4.
+
+```text
+first boot: SYS_AUTOSTART 4019 (x500) into fram.bin (a few minutes) ...
+PX4 on Athrill with the Hakoniwa x500 in process; MAVLink UDP to 127.0.0.1:19410 (Hawkeye), 127.0.0.1:14550 (QGroundControl)
+```
+
+Wait for the PX4 `nsh>` prompt in the same terminal. Later launches reuse the saved settings.
+
+## 5. Open a viewer
+
+Start Hawkeye. It listens on UDP `19410` by default. For QGroundControl, start the app and leave its UDP listener
+on `14550`. The launcher sends telemetry directly to both ports on `127.0.0.1`. MAVProxy is unnecessary.
+[Hawkeye live telemetry guide](https://px4.github.io/Hawkeye/sitl#single-vehicle)
+
+On WSL2, the Linux Hawkeye inside Ubuntu receives the default loopback traffic, but WSLg may draw it in software
+(llvmpipe). In our check this slowed the simulation to about 0.4 of real time; the flight still completed. A viewer
+on the Windows host needs WSL2 mirrored networking, which we have not checked yet.
+[WSL2 networking guide](https://learn.microsoft.com/windows/wsl/networking#mirrored-mode-networking)
+
+## 6. Take off and land
+
+At the PX4 `nsh>` prompt, type the takeoff command and watch the x500 climb in the viewer.
+
+```text
+commander takeoff
+```
+
+When you're ready to land, type the following at the same prompt.
+
+```text
+commander land
+```
+
+To have the launcher request takeoff and retry if PX4 denies it, start the simulation with `--takeoff`.
+
+```sh
+python3 run.py --takeoff
+```
+
+On Windows, use PowerShell.
+
+```powershell
+py run.py --takeoff
+```
+
+Press **Ctrl+C** in the terminal to stop the simulation.
+
+## 7. Expected startup messages
+
+- **`PX4IO start failed`.** This setup omits the PX4IO board and drives the simulated motors through the FMU outputs.
+- **Missing calibration data (`/fs/mtd_caldata`).** PX4 looks for factory calibration data. The launcher loads the emulated sensors' calibration parameters through the x500 setup script.
+- **`Arming denied` or `Takeoff denied`.** On the first attempt, the estimator may still be settling. Wait a few seconds and retry `commander takeoff`.
+
+## 8. Simulated GPS
+
+With the `x500-gps` airframe, simulated GPS drift can make the ground track wander by about 1 m while the x500 is
+stationary. When PX4 resets its home altitude after takeoff, the displayed relative altitude can step by about 1 m.
+The launcher defaults to `EKF2_HGT_REF=0`, which uses the barometer as the height reference.
+
+## 9. Licenses
+
+The archive bundles Hakoniwa Drone v5.2.0 under its own non-commercial license in
+`hakoniwa-drone-core/LICENSE.md`. The archive's `licenses/` directory holds the Athrill and PX4 licenses and
+additional third-party notices. See the archive's `README.md` for the full list.
+
+## 10. Troubleshooting
+
+- **UDP port in use.** Close any other app or duplicate viewer using UDP `19410` or `14550`, then reopen your viewer.
+- **Windows Defender Firewall prompt.** If Windows asks about network access for your viewer, allow access on private networks.
+- **macOS Gatekeeper blocks `athrill3`.** After the first launch attempt, open **System Settings > Privacy & Security** and choose **Open Anyway** for the blocked program. You can also build from source. [Apple's Gatekeeper instructions](https://support.apple.com/en-us/102445) · [Build from source](build-manual.md)
+- **Linux reports a missing shared library.** Check that you're on Ubuntu 24.04 x86-64, including under WSL2, and that you extracted the entire archive. If the error names a missing system library, install the Ubuntu package that provides it.
+
+## 11. Build from source
+
+See [Build from source without the Business Pack](build-manual.md) for Athrill and PX4 on macOS or Linux, and
+[In-process Hakoniwa setup](hakoniwa.md#in-process) for the sensor device and aircraft. See also the
+[native Windows build guide](build-windows.md) for Athrill.
