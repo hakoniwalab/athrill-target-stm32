@@ -52,7 +52,8 @@ param set EKF2_GPS_V_GATE 5
 param set EKF2_GPS_V_NOISE 0.5
 param set EKF2_HDG_GATE 2.6
 param set EKF2_HEAD_NOISE 0.3
-param set EKF2_HGT_REF 1
+# Use the barometer as the height reference.
+param set EKF2_HGT_REF 0
 param set EKF2_MAG_GATE 3
 param set EKF2_MAG_NOISE 0.05
 param set EKF2_MAG_TYPE 6
