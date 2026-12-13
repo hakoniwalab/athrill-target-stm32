@@ -18,12 +18,9 @@ configures the board to send MAVLink telemetry to your viewer. You can run it wi
 
 ## 3. Download and verify
 
-Open the [Athrill STM32 releases](https://github.com/hakoniwalab/athrill-target-stm32/releases). Under **Assets**,
-download the archive for your OS and the matching file with `.sha256` appended to the archive name. Save both
-files in the same folder. In every filename and command below, replace `<version>` with the release tag,
-including its leading `v`.
-
-<!-- TODO: Fill in <version> with the release tag when the quickstart assets are published. -->
+Open the [Athrill STM32 v1.1.0 release](https://github.com/hakoniwalab/athrill-target-stm32/releases/tag/v1.1.0).
+Under **Assets**, download the archive for your OS and the matching file with `.sha256` appended to the archive
+name. Save both files in the same folder.
 
 Open a terminal in the download folder. On WSL2, put the files in your Ubuntu home directory and use the Ubuntu
 terminal.
@@ -31,13 +28,13 @@ terminal.
 **macOS**
 
 ```sh
-shasum -a 256 -c 'athrill-px4-hakoniwa-<version>-macos-arm64.tar.xz.sha256'
+shasum -a 256 -c 'athrill-px4-hakoniwa-v1.1.0-macos-arm64.tar.xz.sha256'
 ```
 
 **Linux and WSL2**
 
 ```sh
-sha256sum -c 'athrill-px4-hakoniwa-<version>-linux-x86_64.tar.xz.sha256'
+sha256sum -c 'athrill-px4-hakoniwa-v1.1.0-linux-x86_64.tar.xz.sha256'
 ```
 
 On macOS and Linux, continue when the check prints `OK`.
@@ -45,10 +42,10 @@ On macOS and Linux, continue when the check prints `OK`.
 **Windows PowerShell**
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath 'athrill-px4-hakoniwa-<version>-windows-x64.zip'
+Get-FileHash -Algorithm SHA256 -LiteralPath 'athrill-px4-hakoniwa-v1.1.0-windows-x64.zip'
 ```
 
-Open `athrill-px4-hakoniwa-<version>-windows-x64.zip.sha256` in a text editor. Continue if the printed hash matches
+Open `athrill-px4-hakoniwa-v1.1.0-windows-x64.zip.sha256` in a text editor. Continue if the printed hash matches
 the first value in the file. Hexadecimal letter case can differ.
 
 ## 4. Unpack and run
@@ -56,21 +53,21 @@ the first value in the file. Hexadecimal letter case can differ.
 **macOS**
 
 ```sh
-tar -xf 'athrill-px4-hakoniwa-<version>-macos-arm64.tar.xz'
+tar -xf 'athrill-px4-hakoniwa-v1.1.0-macos-arm64.tar.xz'
 ```
 
 ```sh
-cd 'athrill-px4-hakoniwa-<version>-macos-arm64'
+cd 'athrill-px4-hakoniwa-v1.1.0-macos-arm64'
 ```
 
 **Linux and WSL2**
 
 ```sh
-tar -xf 'athrill-px4-hakoniwa-<version>-linux-x86_64.tar.xz'
+tar -xf 'athrill-px4-hakoniwa-v1.1.0-linux-x86_64.tar.xz'
 ```
 
 ```sh
-cd 'athrill-px4-hakoniwa-<version>-linux-x86_64'
+cd 'athrill-px4-hakoniwa-v1.1.0-linux-x86_64'
 ```
 
 On macOS, Linux, and WSL2, start the launcher from the unpacked folder.
@@ -82,11 +79,11 @@ python3 run.py
 **Windows PowerShell**
 
 ```powershell
-Expand-Archive -LiteralPath 'athrill-px4-hakoniwa-<version>-windows-x64.zip' -DestinationPath .
+Expand-Archive -LiteralPath 'athrill-px4-hakoniwa-v1.1.0-windows-x64.zip' -DestinationPath .
 ```
 
 ```powershell
-Set-Location -LiteralPath 'athrill-px4-hakoniwa-<version>-windows-x64'
+Set-Location -LiteralPath 'athrill-px4-hakoniwa-v1.1.0-windows-x64'
 ```
 
 ```powershell
