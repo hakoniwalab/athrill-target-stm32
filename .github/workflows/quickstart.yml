@@ -143,7 +143,8 @@ jobs:
           options=()
           if [ "$RUNNER_OS" = Windows ]; then
             workspace=$(cygpath -m "$PWD")
-            options=(-G 'Visual Studio 17 2022' -A x64)
+            options=(-G 'Visual Studio 17 2022' -A x64
+              "-DHAKO_CLIENT_OPTION_FILEPATH=$workspace/hakoniwa-core-pro/cmake-options/win-cmake-options.cmake")
           elif [ "$RUNNER_OS" = macOS ]; then
             options=(-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0)
           fi
@@ -160,7 +161,6 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then
             workspace=$(cygpath -m "$PWD")
             options=(-G 'Visual Studio 17 2022' -A x64)
-            echo '::warning::The pinned athrill-device and Hakoniwa Drone v5.2.0 Windows import libraries require upstream H2 fixes to build the in-process device.'
           elif [ "$RUNNER_OS" = macOS ]; then
             options=(-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0)
           else
