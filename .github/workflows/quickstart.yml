@@ -143,7 +143,8 @@ jobs:
           options=()
           if [ "$RUNNER_OS" = Windows ]; then
             workspace=$(cygpath -m "$PWD")
-            options=(-G 'Visual Studio 17 2022' -A x64)
+            options=(-G 'Visual Studio 17 2022' -A x64
+              "-DHAKO_CLIENT_OPTION_FILEPATH=$workspace/hakoniwa-core-pro/cmake-options/win-cmake-options.cmake")
           elif [ "$RUNNER_OS" = macOS ]; then
             options=(-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0)
           fi
