@@ -41,7 +41,7 @@ of the PWM outputs. The examples are [examples/px4-hakoniwa-dshot](../examples/p
 
 ## Build
 
-Do steps 1 to 4 of [hakoniwa.md](hakoniwa.md#run-it) first (the Hakoniwa core, Hakoniwa Drone, the sensor device,
+Do steps 1 to 4 of [hakoniwa.md](hakoniwa.md#run-it-by-hand-hakoniwa-link) first (the Hakoniwa core, Hakoniwa Drone, the sensor device,
 `athrill3` and the PX4 ELF), in the same workspace. The release's `athrill3` and the athrill-device commit of
 [versions.txt](../versions.txt) have the DShot ESCs; nothing more to build. The PX4 ELF is stock PX4 v1.17.0
 `px4_fmu-v5_default`.
