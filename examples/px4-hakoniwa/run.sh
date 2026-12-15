@@ -5,6 +5,7 @@
 # DEVICE_CONFIG_STM32_JIT 1 and DEVICE_CONFIG_DEVICE_TICK_SKIP 1).
 # In process (no aircraft service, no hako-cmd): give libhako_sensor_device_inproc and set
 # HAKO_DRONE_ROOT (the unpacked Hakoniwa Drone release) and HAKO_AIRCRAFT_CONFIG_PATH (the airframe).
+# ATHRILL_OPTIONS: options given to athrill3 before the ELF, e.g. "--hakoniwa athrill --pdudef <file>".
 # The first run makes the SD card image with the x500 parameters and runs them
 # once, without Hakoniwa (the device gives a vehicle at rest); they are stored
 # in the emulated F-RAM, fram.bin. Every run then boots PX4 on Hakoniwa, with
@@ -88,10 +89,11 @@ if [ ! -e fram.bin ]; then
 		exit 1
 	fi
 fi
+# shellcheck disable=SC2086
 if [ -n "$INPROC" ]; then
 	echo "PX4 on Athrill with the aircraft in process; connect to TCP 127.0.0.1:5760"
 	cd "$DRONE_ROOT"
-	exec "$ATHRILL" -c1 -m "$DIR/memory.txt" -d "$DIR/device_config-run.txt" -t -1 "$ELF"
+	exec "$ATHRILL" ${ATHRILL_OPTIONS:-} -c1 -m "$DIR/memory.txt" -d "$DIR/device_config-run.txt" -t -1 "$ELF"
 fi
 echo "PX4 on Athrill with Hakoniwa; run hako-cmd start, then connect to TCP 127.0.0.1:5760"
-exec "$ATHRILL" -c1 -m memory.txt -d device_config-run.txt -t -1 "$ELF"
+exec "$ATHRILL" ${ATHRILL_OPTIONS:-} -c1 -m memory.txt -d device_config-run.txt -t -1 "$ELF"

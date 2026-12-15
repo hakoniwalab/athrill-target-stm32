@@ -402,6 +402,8 @@ cmake --build athrill-device/build-stm32-inproc -j
 
 The first run writes the parameters as with the Hakoniwa link (the test vehicle, no aircraft). `run.sh` then runs
 Athrill in the release directory, where the airframe names its model, and keeps MAVLink on TCP `127.0.0.1:5760`.
+`ATHRILL_OPTIONS` goes to `athrill3` before the ELF, as in the ArduPilot and DShot examples: the Recipe gives
+`--hakoniwa athrill --pdudef ...` there to make Athrill the Hakoniwa asset that publishes the pose.
 
 PX4, in one terminal:
 
