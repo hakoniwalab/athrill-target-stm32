@@ -129,7 +129,7 @@ Hakoniwa Drone ([versions.txt](../versions.txt)). `run.sh` then runs the aircraf
 no `hako-cmd`; the flight scripts are the same.
 
 The PX4 flight and the motor failure run this way in Athrill Studio with a Hakoniwa Business Pack Recipe:
-[Run it with Hakoniwa Business Pack](hakoniwa.md#run-it-with-hakoniwa-business-pack).
+[Motor failure in Athrill Studio](hakoniwa.md#motor-failure-in-athrill-studio).
 
 In the ULog's `esc_status`, the stopped motor's rpm runs down over about 0.15 s, the aircraft's rotor coming to
 rest, and its current drops to 0.
