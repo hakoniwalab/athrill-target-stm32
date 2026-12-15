@@ -1,11 +1,76 @@
 # PX4 on the emulated Pixhawk 4 with Hakoniwa Drone
 
-The stock `px4_fmu-v5_default` firmware flies the Hakoniwa Drone x500 in MuJoCo:
-- **Hakoniwa Drone** computes the vehicle and writes its sensor samples to Hakoniwa (`hil_sensor`, `hil_gps`).
+The stock PX4 firmware for the Pixhawk 4 (`px4_fmu-v5_default.elf`, PX4 v1.17.0, the same ELF as this repository's
+release) runs on this target's emulated STM32F765, and its vehicle is the
+[Hakoniwa Drone](https://github.com/toppers/hakoniwa-drone-core) x500 in MuJoCo. With the aircraft in process, it
+runs inside the Athrill process: the firmware, the emulated chips and the physics advance together on Athrill's
+virtual time. It is the other physics choice next to PX4's Gazebo x500 ([gazebo.md](gazebo.md)): the same ELF, the
+same board, the same way to fly and watch it.
+
+```text
+athrill3 process
+  PX4 v1.17.0 px4_fmu-v5 (unchanged ELF)
+    | SPI / I2C / UART / PWM registers
+  Pixhawk 4 board models of this target and athrill-device
+    (ICM-20689, BMI055, MS5611, IST8310, u-blox GNSS, timers)
+    | chip values                     ^ motor commands (PWM 1000-2000 us -> 0..1)
+  athrill-device Hakoniwa sensor device, in process
+    ^ sensor samples                  | motor commands
+  Hakoniwa Drone v5.2.0 x500 (MuJoCo), the airframe config/drone/x500-athrill-px4
+```
+
+## Run it with the Business Pack
+
+The way to start: a [Hakoniwa Business Pack](https://github.com/hakoniwalab/hakoniwa-business-pack) Recipe,
+`athrill-pixhawk-px4-hakoniwa-x500-viewer`. QGroundControl flies it over TCP `127.0.0.1:5760` and a browser shows the
+x500 in 3D, as with Gazebo. The Recipe fetches and builds everything inside the Business Pack workspace, at pinned
+releases and commits (athrill-device, Athrill, the free edition of Hakoniwa Drone v5.2.0, the pacer, the web
+bridge's configuration and the viewer; the Hakoniwa core as the workspace's Foundation), with no `sudo` and nothing
+installed outside the workspace. It builds its own `athrill3`, with Hakoniwa, JIT and tick skip.
+
+| | Needed |
+| --- | --- |
+| Computer | Apple silicon Mac with **macOS 27.2 or later** (Hakoniwa Drone v5.2.0's Mac library needs it), or Windows 11 with WSL2 (Ubuntu 24.04, x86_64) |
+| Tools | Python 3.12 or later, CMake, a C/C++ compiler (Xcode Command Line Tools on the Mac, `build-essential` on Ubuntu), git, curl, a browser |
+| To fly | [QGroundControl](https://qgroundcontrol.com) |
+| License | Hakoniwa Drone's free edition is for non-commercial use ([its license](https://github.com/toppers/hakoniwa-drone-core/blob/v5.2.0/LICENSE.md)); Hakoniwa Drone PRO for commercial use |
+
+In an empty directory:
+
+```bash
+git clone https://github.com/hakoniwalab/hakoniwa-business-pack.git
+cd hakoniwa-business-pack
+python3 tools/recipe/athrill_pixhawk.py configure px4-hakoniwa-viewer
+python3 tools/recipe/athrill_pixhawk.py fetch px4-hakoniwa-viewer
+python3 tools/recipe/athrill_pixhawk.py build px4-hakoniwa-viewer
+python3 tools/recipe/athrill_pixhawk.py prepare px4-hakoniwa-viewer
+python3 tools/recipe/athrill_pixhawk.py start px4-hakoniwa-viewer
+```
+
+Open the viewer address that `start` prints and press **Connect**; in QGroundControl add a TCP link to `127.0.0.1`
+port `5760`, arm and take off. Stop with `python3 tools/recipe/athrill_pixhawk.py stop px4-hakoniwa-viewer`.
+
+From an empty directory (2026-12-15): on an Apple M2 Pro (macOS 27.2.1) `configure` 363 s, most of it the first
+Foundation build, `fetch` 9 s, `build` 12 s, `prepare` 28 s, 1.3 GB of disk; the pacer held real time (RTF 1.00, idle
+100%) and `fly.py` passed (2.48 to 2.49 m in the last 10 s). On WSL2 (Ubuntu 24.04, x86_64) `configure` 493 s,
+`fetch` 7 s, `build` 17 s, `prepare` 30 s, 1.3 GB; that PC ran just below real time (RTF 0.90 to 0.94, idle 0 to 1%)
+and `fly.py` passed (2.49 to 2.50 m). A QGroundControl flight was not part of these runs.
+
+The step-by-step guide, with what each step does, the logs and the checked results, is in Japanese:
+[Athrill 上の PX4 で箱庭ドローンの x500 を飛ばし、ブラウザで見る](https://github.com/hakoniwalab/hakoniwa-business-pack/blob/main/docs/athrill-px4-hakoniwa-guide-ja.md).
+To watch with PX4 Hawkeye over MAVLink instead, see the [PX4 and Hakoniwa quickstart](px4-hakoniwa-quickstart.md).
+
+## How it connects
+
+- **Hakoniwa Drone** computes the vehicle and gives its sensor samples to the sensor device (through Hakoniwa,
+  `hil_sensor` and `hil_gps`, with the Hakoniwa link; by call, in process).
 - **The emulated chips** of the board (ICM-20689, MS5611, IST8310, u-blox M8) give them to PX4's own drivers.
-- **The PWM pulses** of the FMU outputs go back to Hakoniwa Drone as motor commands (`hil_actuator`).
+- **The PWM pulses** of the FMU outputs go back to Hakoniwa Drone as motor commands (`hil_actuator` with the
+  Hakoniwa link).
 
 Both sides move in lockstep on the data: Athrill runs the CPU up to the time of each sensor sample.
+
+Below: running it by hand, without the Business Pack, with the Hakoniwa link (two Hakoniwa assets) or in process.
 
 What you need, all public:
 - [Hakoniwa Drone](https://github.com/toppers/hakoniwa-drone-core), the release named in
@@ -29,9 +94,9 @@ What you need, all public:
   without it the readings at rest never change and PX4 takes the barometer
   as stale ("BARO #0 failed: STALE!", arming denied).
 
-## Run it with Hakoniwa Business Pack
+## Motor failure in Athrill Studio
 
-The way to start: a [Hakoniwa Business Pack](https://github.com/hakoniwalab/hakoniwa-business-pack) Recipe,
+Another [Hakoniwa Business Pack](https://github.com/hakoniwalab/hakoniwa-business-pack) Recipe,
 `athrill-studio-px4-motor-fault`. It fetches and builds everything inside the Business Pack workspace, at pinned
 releases and commits (this repository's release, athrill-device, the free edition of Hakoniwa Drone, the Hakoniwa
 core as the workspace's Foundation), with no `sudo` and nothing installed outside the workspace. Then
@@ -48,7 +113,8 @@ commands are in Athrill Studio's README:
 ## Run it by hand (Hakoniwa link)
 
 These steps run Athrill and Hakoniwa Drone's aircraft service as two Hakoniwa assets. They install the Hakoniwa
-core system-wide (`sudo`), unlike the Recipe above, and will move to a Business Pack Recipe too.
+core system-wide (`sudo`), unlike the Recipes above. The Business Pack Recipe `athrill-pixhawk-px4-hakoniwa-x500`
+runs the same two assets inside its workspace.
 
 The commands are for macOS on Apple silicon. On Linux x86_64, see [On Linux](#on-linux) for the few differences.
 
@@ -311,8 +377,9 @@ the JIT and tick skip it flies at 0.96 to 1.00 in process ([In process](#in-proc
 
 The aircraft can also run inside Athrill: no aircraft service, no `hako-cmd`, one process
 ([in-process aircraft](https://github.com/hakoniwalab/athrill-device/blob/main/docs/in-process-aircraft.md)). The
-firmware, the board and `fly.py` are the same. It is the faster way for one vehicle; other Hakoniwa assets and viewers
-cannot join.
+firmware, the board and `fly.py` are the same. It is the faster way for one vehicle; no other Hakoniwa asset is the
+aircraft. Athrill can still join Hakoniwa as an asset that publishes the pose to a viewer: that is how the Business Pack
+Recipe [above](#run-it-with-the-business-pack) draws the x500 in the browser.
 
 **What it needs:**
 - the in-process sensor device, `libhako_sensor_device_inproc.dylib` (`.so` on Linux), built from athrill-device

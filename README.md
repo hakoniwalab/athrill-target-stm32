@@ -126,6 +126,16 @@ more, and [docs/hakoniwa.md](docs/hakoniwa.md#ardupilot) flies it.
 Download one quickstart archive for your OS to fly the PX4 x500 and watch its telemetry in Hawkeye or
 QGroundControl. The archive runs without the Business Pack. See the [PX4 and Hakoniwa quickstart](docs/px4-hakoniwa-quickstart.md).
 
+**Choose the vehicle's physics.** The same stock PX4 ELF (`px4_fmu-v5_default.elf`, PX4 v1.17.0) on the emulated
+Pixhawk 4, with the physics inside the Athrill process, flown from QGroundControl and drawn in 3D in a browser. A
+[Hakoniwa Business Pack](https://github.com/hakoniwalab/hakoniwa-business-pack) Recipe builds and runs either one,
+with nothing installed outside its workspace:
+
+| Physics | Vehicle | Also | License | Read |
+| --- | --- | --- | --- | --- |
+| Hakoniwa Drone v5.2.0 (MuJoCo) | Hakoniwa Drone's x500 | DShot ESCs and motor failure ([docs/dshot.md](docs/dshot.md)) | free edition, non-commercial | [docs/hakoniwa.md](docs/hakoniwa.md) · [Business Pack guide (日本語)](https://github.com/hakoniwalab/hakoniwa-business-pack/blob/main/docs/athrill-px4-hakoniwa-guide-ja.md) |
+| Gazebo (gz-sim 10) | PX4's own x500 | no gz-transport or ROS on the control path | Apache 2.0 | [docs/gazebo.md](docs/gazebo.md) · [Business Pack guide (日本語)](https://github.com/hakoniwalab/hakoniwa-business-pack/blob/main/docs/athrill-px4-gazebo-guide-ja.md) |
+
 The firmware's own drivers read the emulated IMU, barometer, magnetometer and GPS chips. Their samples come from
 the [Hakoniwa Drone](https://github.com/toppers/hakoniwa-drone-core) x500 in MuJoCo. The firmware's PWM outputs go
 back as motor commands, in lockstep. Two ways to connect:
@@ -162,14 +172,10 @@ Earlier rows, interpreter only, the same `fly.py`, not measured again:
   gives 0.91 and the JIT with tick skip 1.19 (3 runs each, 2026-11-11). Every run is bit-identical to the regression
   reference (console, PWM and sensor-device traces). These figures are not comparable with the `fly.py` rows.
 
-[docs/hakoniwa.md](docs/hakoniwa.md) has the setup: a Hakoniwa Business Pack Recipe runs the flight and the motor failure
-in Athrill Studio with the free edition of Hakoniwa Drone. The sensor
+[docs/hakoniwa.md](docs/hakoniwa.md) has the setup: the Business Pack Recipe of the table above, another that runs the
+flight and the motor failure in Athrill Studio with the free edition of Hakoniwa Drone, and the steps by hand. The sensor
 device and both links are in athrill-device
 ([in-process aircraft](https://github.com/hakoniwalab/athrill-device/blob/main/docs/in-process-aircraft.md)).
-
-**Gazebo.** The same stock PX4 ELF also flies PX4's own Gazebo x500: gz-sim runs inside the Athrill process and is
-stepped by Athrill's virtual time, with no gz-transport and no ROS on the control path; QGroundControl flies it and a
-browser shows it ([docs/gazebo.md](docs/gazebo.md)).
 
 **DShot ESCs.** The motors can also run on DShot600 through emulated ESCs, with their KISS telemetry and a motor that
 stops on schedule or from a browser: PX4 detects the failure from the telemetry and the x500 falls. The firmware's
