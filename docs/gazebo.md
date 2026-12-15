@@ -123,6 +123,9 @@ Then:
   **Connect**. The x500 stands on the ground.
 - **QGroundControl:** in Application Settings, Comm Links, add a TCP link to `127.0.0.1` port `5760` and connect.
   When PX4 is ready, take off, then send it to points on the map. The browser and the `GZ` lines follow the flight.
+- **Hawkeye, next to the browser (optional):** start with `start px4-gazebo --udp`, then run `hawkeye`. Hawkeye and
+  QGroundControl connect by themselves over UDP, so the TCP link is not used. See
+  [Watch in Hawkeye, next to the browser](hakoniwa.md#watch-in-hawkeye-next-to-the-browser).
 
 Stop everything with:
 

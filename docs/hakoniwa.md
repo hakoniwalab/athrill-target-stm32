@@ -58,7 +58,27 @@ and `fly.py` passed (2.49 to 2.50 m). A QGroundControl flight was not part of th
 
 The step-by-step guide, with what each step does, the logs and the checked results, is in Japanese:
 [Athrill 上の PX4 で箱庭ドローンの x500 を飛ばし、ブラウザで見る](https://github.com/hakoniwalab/hakoniwa-business-pack/blob/main/docs/athrill-px4-hakoniwa-guide-ja.md).
-To watch with PX4 Hawkeye over MAVLink instead, see the [PX4 and Hakoniwa quickstart](px4-hakoniwa-quickstart.md).
+To fly without building anything, use the [PX4 and Hakoniwa quickstart](px4-hakoniwa-quickstart.md).
+
+### Watch in Hawkeye, next to the browser
+
+[Hawkeye](https://github.com/PX4/Hawkeye) (v0.5.0 or later; on macOS `brew install PX4/px4/hawkeye`, otherwise
+[its installation guide](https://px4.github.io/Hawkeye/installation)) shows the vehicle from PX4's MAVLink. If the
+flight is running, stop it, then start it with `--udp`:
+
+```bash
+python3 tools/recipe/athrill_pixhawk.py stop px4-hakoniwa-viewer
+python3 tools/recipe/athrill_pixhawk.py start px4-hakoniwa-viewer --udp
+hawkeye
+```
+
+With `--udp`, PX4's MAVLink goes to Hawkeye (UDP `19410`) and QGroundControl (UDP `14550`) instead of TCP `5760`.
+Both connect by themselves, and the browser view keeps working. Hawkeye and QGroundControl show the state that the
+firmware **estimates** from its sensors; the browser shows the **true** vehicle in the physics. When the two differ,
+you are looking at the firmware's estimation error.
+
+To send to a viewer on Windows from WSL2, see the
+[Japanese guide](https://github.com/hakoniwalab/hakoniwa-business-pack/blob/main/docs/athrill-px4-hakoniwa-guide-ja.md#wsl2-から-windows-側の-hawkeye--qgc-に送る).
 
 ## How it connects
 
