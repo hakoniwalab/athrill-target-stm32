@@ -102,14 +102,44 @@ Wait for the PX4 `nsh>` prompt in the same terminal. Later launches reuse the sa
 
 ## 5. Open a viewer
 
-Start Hawkeye. It listens on UDP `19410` by default. For QGroundControl, start the app and leave its UDP listener
-on `14550`. The launcher sends telemetry directly to both ports on `127.0.0.1`. MAVProxy is unnecessary.
+The launcher sends telemetry to Hawkeye and QGroundControl at the same time, so there is nothing to configure. You can
+start the viewer before or after PX4.
+
+**Hawkeye** (v0.5.0 or later). On macOS, install it with Homebrew:
+
+```sh
+brew install PX4/px4/hawkeye
+```
+
+For Linux and Windows, see [Hawkeye's installation guide](https://px4.github.io/Hawkeye/installation). Then start it
+in another terminal:
+
+```sh
+hawkeye
+```
+
+It listens on UDP `19410` and connects by itself. If the desktop app shows a start screen, choose **Connect to a
+vehicle**.
+
+**QGroundControl.** Start the app and leave its UDP listener on `14550`. MAVProxy is unnecessary.
+
 [Hawkeye live telemetry guide](https://px4.github.io/Hawkeye/sitl#single-vehicle)
 
 On WSL2, the Linux Hawkeye inside Ubuntu receives the default loopback traffic, but WSLg may draw it in software
-(llvmpipe). In our check this slowed the simulation to about 0.4 of real time; the flight still completed. A viewer
-on the Windows host needs WSL2 mirrored networking, which we have not checked yet.
-[WSL2 networking guide](https://learn.microsoft.com/windows/wsl/networking#mirrored-mode-networking)
+(llvmpipe). In our check this slowed the simulation to about 0.4 of real time; the flight still completed.
+
+To use a viewer on the Windows host, send telemetry to the Windows address. WSL2's default (NAT) network does not
+carry `127.0.0.1` to Windows:
+
+```sh
+W=$(ip route show default | awk '{print $3}')
+python3 run.py --udp "$W@19410" --udp "$W@14550"
+```
+
+Look the address up each time, because it can change when Windows restarts. If nothing arrives, allow the viewer
+through Windows Defender Firewall. On WSL2 we checked this addressing with the Business Pack Recipe, up to MAVLink
+packets arriving on Windows at `19410`; we have not checked it there with this archive or with the viewers
+themselves.
 
 ## 6. Take off and land
 

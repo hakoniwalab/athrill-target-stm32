@@ -14,6 +14,14 @@ This is the Armv7-M (Cortex-M7) target of [Athrill](https://github.com/toppers/a
 microcontroller emulator with an exact virtual clock. The firmware is the file you would flash: the same ELF,
 with its RTOS, interrupts, DMA and drivers. Nothing is rebuilt for the host.
 
+## Where to start
+
+| You want to | You need | Go to |
+| --- | --- | --- |
+| **Fly PX4 and watch it in 3D in [Hawkeye](https://github.com/PX4/Hawkeye)**, or from QGroundControl | one download, no build (macOS, Linux, Windows) | [PX4 and Hakoniwa quickstart](docs/px4-hakoniwa-quickstart.md) |
+| See the vehicle's true motion in a browser next to Hawkeye, with Hakoniwa Drone or Gazebo physics | a Business Pack Recipe that builds it (macOS, WSL2) | [Fly in Hakoniwa](#fly-in-hakoniwa-processor-in-the-loop) |
+| Run PX4 SIH, Zephyr or ArduPilot without Hakoniwa | the release `athrill3` | [Try it in two minutes](#try-it-in-two-minutes) |
+
 ## What runs
 
 | Firmware | Board (SoC) | What is shown |
@@ -129,7 +137,8 @@ QGroundControl. The archive runs without the Business Pack. See the [PX4 and Hak
 **Choose the vehicle's physics.** The same stock PX4 ELF (`px4_fmu-v5_default.elf`, PX4 v1.17.0) on the emulated
 Pixhawk 4, with the physics inside the Athrill process, flown from QGroundControl and drawn in 3D in a browser. A
 [Hakoniwa Business Pack](https://github.com/hakoniwalab/hakoniwa-business-pack) Recipe builds and runs either one,
-with nothing installed outside its workspace:
+with nothing installed outside its workspace. Add `--udp` to its `start` command to watch in Hawkeye next to the
+browser ([how](docs/hakoniwa.md#watch-in-hawkeye-next-to-the-browser)):
 
 | Physics | Vehicle | Also | License | Read |
 | --- | --- | --- | --- | --- |
