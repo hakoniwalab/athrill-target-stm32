@@ -43,6 +43,8 @@ if(ATHRILL_ENABLE_GDB_RSP AND NOT UNIX)
 endif()
 unset(_stm32_gdb_rsp_default)
 unset(_stm32_gdb_rsp_api)
+# The STM32 device tree provides the console input hooks.
+set(ATHRILL_TARGET_HAS_CONSOLE_INPUT ON)
 include("${ATHRILL_SOURCE_DIR}/cmake/AthrillCore.cmake")
 add_subdirectory(examples/host-functions)
 set(ATHRILL_TARGET_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
