@@ -21,7 +21,7 @@ static int test_race(const CmdOptionType &options, const CmdOptionType &missing_
 {
 	constexpr unsigned thread_count = 8;
 	std::array<std::thread, thread_count> threads;
-	std::array<std::unique_ptr<AthrillMachine>, thread_count> machines;
+	std::array<AthrillMachine::Handle, thread_count> machines;
 	std::array<MachineError, thread_count> errors;
 	std::atomic<unsigned> waiting{thread_count};
 

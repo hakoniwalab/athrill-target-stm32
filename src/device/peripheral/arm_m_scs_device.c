@@ -13,7 +13,6 @@
 #include "arm_m_dwt.h"
 #include "device.h"
 #include "cpu.h"
-#include "cpuemu_ops.h"
 #include "arm_common/arm_m_scs.h"
 
 #define STM32_SYSTICK_EXTERNAL_DIVIDER	8U
@@ -104,7 +103,7 @@ static uint32 read_register(MpuAddressRegionType *r, AthrillAddrType a, uint32 s
 	uint32 offset = offset_of(r, a);
 	uint32 value;
 
-	advance_to(cpuemu_get_clock());
+	advance_to(*stm32_device_clock);
 	if ((offset & ~3U) == DEMCR_OFFSET) {
 		uint32 mask = (size >= 4U) ? 0xFFFFFFFFU : ((1U << (8U * size)) - 1U);
 
@@ -120,7 +119,7 @@ static void write_register(MpuAddressRegionType *r, AthrillAddrType a, uint32 si
 	TargetCoreType *core = scs_core();
 	uint32 offset = offset_of(r, a);
 
-	advance_to(cpuemu_get_clock());
+	advance_to(*stm32_device_clock);
 	if ((offset & ~3U) == DEMCR_OFFSET) {
 		uint32 bytes = (size >= 4U) ? 0xFFFFFFFFU : ((1U << (8U * size)) - 1U);
 		uint32 mask = bytes << (8U * (offset & 3U));

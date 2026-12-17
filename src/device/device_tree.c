@@ -17,6 +17,7 @@
 #include "device_tree.h"
 
 #include "athrill_device_if.h"
+#include "athrill_machine_thread.h"
 #include "bus.h"
 #include "cpuemu_ops.h"
 #include "device.h"
@@ -36,12 +37,6 @@
 #define MAX_PLUGINS 32U
 #define MAX_HOST_VALUES 32U
 #define MAX_PLUGIN_MAPPING 1024U
-
-/* The target's own state for the runtime: nothing since the GPIO lines
- * moved into athrill-device (ABI 1.16); kept as the context pointer. */
-typedef struct {
-	uint32 unused;
-} Stm32DeviceTreeTarget;
 
 static Stm32DeviceTreeTarget target_context;
 static AthrillDeviceRuntime *device_tree_runtime;
@@ -96,7 +91,7 @@ static uint32 collect_host_values(AthrillDeviceHostValue values[MAX_HOST_VALUES]
 	const char *value;
 	for (i = 0U; i < sizeof(keys) / sizeof(keys[0]) && count < MAX_HOST_VALUES; i++) {
 		value = NULL;
-		if (stm32_host_value(NULL, keys[i], &value) == 0) {
+		if (stm32_host_value(&target_context, keys[i], &value) == 0) {
 			values[count].key = keys[i];
 			values[count].value = value;
 			count++;
@@ -152,6 +147,7 @@ std_bool stm32_device_tree_build(void)
 	AthrillDeviceHostValue host_values[MAX_HOST_VALUES];
 	char *path = NULL;
 	char *legacy_value = NULL;
+	uint32 mhz = 216U;
 	int plugin_count;
 	stm32_device_tree_destroy();
 	stm32_host_reset_values();
@@ -183,9 +179,12 @@ std_bool stm32_device_tree_build(void)
 	options.target_compatibles = target_compatibles;
 	options.target_compatible_count = sizeof(target_compatibles) / sizeof(target_compatibles[0]);
 	options.maximum_dtb_size = 16U * 1024U * 1024U;
+	(void)cpuemu_get_devcfg_value("DEVICE_CPU_FREQ", &mhz);
+	target_context.machine = athrill_current_thread_machine();
+	target_context.clock = stm32_device_clock;
+	target_context.frequency_hz = (uint64)mhz * 1000000U;
 	options.host_values = host_values;
 	options.host_value_count = collect_host_values(host_values);
-	memset(&target_context, 0, sizeof(target_context));
 	if (athrill_device_build(&options, &target_ops, &target_context, &device_tree_runtime) != 0) {
 		printf("ERROR: DEVICE_CONFIG_DEVICE_TREE build failed\n");
 		exit(1);

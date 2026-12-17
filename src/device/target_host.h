@@ -21,6 +21,11 @@
 #include "athrill_device_if.h"
 #include "std_errno.h"
 
+typedef struct {
+	void *machine;
+	const uint64 *clock;
+	uint64 frequency_hz;
+} Stm32DeviceTreeTarget;
 
 sint32 stm32_host_mmio_register(void *context, uint64 address, uint64 size,
 	const AthrillDeviceMmioOps *ops, void *instance, AthrillDeviceMmioToken *token);

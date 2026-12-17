@@ -11,6 +11,7 @@
  */
 #include "target_host.h"
 
+#include "athrill_machine_thread.h"
 #include "bus.h"
 #include "concrete_executor/target/dbg_target_serial.h"
 #include "cpuemu_ops.h"
@@ -222,23 +223,20 @@ std_bool stm32_host_irq_is_active(void *context, AthrillDeviceIrqLine line)
 }
 uint64 stm32_host_time_now(void *context)
 {
-	(void)context;
-	return cpuemu_get_clock();
+	const Stm32DeviceTreeTarget *target = context;
+	return *target->clock;
 }
 uint64 stm32_host_time_frequency_hz(void *context)
 {
-	uint32 mhz = 216U;
-	(void)context;
-	(void)cpuemu_get_devcfg_value("DEVICE_CPU_FREQ", &mhz);
-	return (uint64)mhz * 1000000U;
+	const Stm32DeviceTreeTarget *target = context;
+	return target->frequency_hz;
 }
 sint32 stm32_host_clock_frequency_hz(void *context, AthrillDeviceNodeId node,
                                      const char *clock_name, uint64 *frequency)
 {
-	(void)context;
 	(void)node;
 	(void)clock_name;
-	*frequency = stm32_host_time_frequency_hz(NULL);
+	*frequency = stm32_host_time_frequency_hz(context);
 	return 0;
 }
 
@@ -326,13 +324,11 @@ Std_ReturnType stm32_host_config_string(const char *key, char **value)
 	return result;
 }
 
-sint32 stm32_host_value(void *context, const char *key,
-	const char **value)
+static sint32 lookup_host_value(const char *key, const char **value)
 {
 	char *configured = NULL;
 	uint32 number;
 	uint32 i;
-	(void)context;
 	if (key == NULL || value == NULL) {
 		return -1;
 	}
@@ -358,6 +354,15 @@ sint32 stm32_host_value(void *context, const char *key,
 	*value = numeric_host_values[numeric_host_value_count].value;
 	numeric_host_value_count++;
 	return 0;
+}
+
+sint32 stm32_host_value(void *context, const char *key, const char **value)
+{
+	const Stm32DeviceTreeTarget *target = context;
+	void *previous = athrill_exchange_thread_machine(target->machine);
+	sint32 result = lookup_host_value(key, value);
+	(void)athrill_exchange_thread_machine(previous);
+	return result;
 }
 
 sint32 stm32_host_console_write(void *context, uint32 channel, uint8 data)

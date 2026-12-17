@@ -5,7 +5,7 @@
  */
 #include "arm_m_dwt.h"
 #include "arm_m_scs_device.h"
-#include "cpuemu_ops.h"
+#include "device.h"
 #include "std_errno.h"
 
 #define DWT_CTRL_OFFSET		0x000U
@@ -52,7 +52,7 @@ void arm_m_dwt_reset(void)
 
 void arm_m_dwt_trace_changed(void)
 {
-	advance_to(cpuemu_get_clock());
+	advance_to(*stm32_device_clock);
 }
 
 void arm_m_dwt_snapshot(uint64 clock, uint32 *ctrl, uint32 *cyccnt)
@@ -66,7 +66,7 @@ uint32 arm_m_dwt_read(uint32 addr, uint32 size)
 	uint32 offset = addr - ARM_M_DWT_BASE;
 	uint32 value;
 
-	advance_to(cpuemu_get_clock());
+	advance_to(*stm32_device_clock);
 	switch (offset & ~3U) {
 	case DWT_CTRL_OFFSET:
 		value = DWT_CTRL_NUMCOMP | control;
@@ -87,7 +87,7 @@ void arm_m_dwt_write(uint32 addr, uint32 size, uint32 value)
 	uint32 mask = access_mask(addr, size);
 	uint32 shifted = value << (8U * (addr & 3U));
 
-	advance_to(cpuemu_get_clock());
+	advance_to(*stm32_device_clock);
 	switch (offset & ~3U) {
 	case DWT_CTRL_OFFSET:
 		control = ((control & ~mask) | (shifted & mask)) & DWT_CTRL_CYCCNTENA;

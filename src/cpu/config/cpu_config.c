@@ -114,7 +114,7 @@ void cpu_trace_pc_record(uint32 pc)
 	}
 	if (pc_trace_clocks) {
 		fprintf(pc_trace, "%llu 0x%08X\n",
-			(unsigned long long)cpuemu_get_clock(), pc);
+			(unsigned long long)*stm32_device_clock, pc);
 	}
 	else {
 		fprintf(pc_trace, "0x%08X\n", pc);
@@ -379,7 +379,7 @@ Std_ReturnType cpu_supply_clock(CoreIdType id)
  * Up to max_clocks instructions without the devices in between: stops when
  * the core halts or touches a device register (the devices then tick and
  * recompute their next event). The core's budget never passes a device
- * interrupt (min_intr_interval), and devices read cpuemu_get_clock() on access.
+ * interrupt (min_intr_interval), and devices read the same clock on access.
  */
 Std_ReturnType cpu_supply_clocks(CoreIdType core_id, uint64 max_clocks, uint64 *clock, uint64 *executed)
 {

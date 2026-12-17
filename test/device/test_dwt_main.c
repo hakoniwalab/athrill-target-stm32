@@ -5,14 +5,11 @@
  * SPDX-License-Identifier: MIT
  */
 #include <stdio.h>
-#include "std_types.h"
+#include "device.h"
 
 static uint64 now;
 
-uint64 cpuemu_get_clock(void)
-{
-	return now;
-}
+const uint64 *stm32_device_clock = &now;
 
 void test_arm_m_dwt(uint64 *clock, int *checks, int *failures);
 

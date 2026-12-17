@@ -13,6 +13,8 @@ void device_raise_int(uint16 intno);
  * the batch already ends at the next event the devices reported.
  */
 extern std_bool stm32_device_accessed;
+/* MMIO and tracing read the clock supplied to device_init(). */
+extern const uint64 *stm32_device_clock;
 /* Schedule the peripheral side of a system reset at the end of the current
  * device tick. Safe to call from an athrill-device model callback. */
 void stm32_device_request_system_reset(void);

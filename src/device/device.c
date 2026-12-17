@@ -14,6 +14,7 @@ static std_bool exdev_initialized = FALSE;
 #endif
 
 std_bool stm32_device_accessed = FALSE;
+const uint64 *stm32_device_clock;
 static std_bool system_reset_requested = FALSE;
 
 void stm32_device_request_system_reset(void)
@@ -48,6 +49,7 @@ static void log_tick_order(void)
 void device_init(CpuType *cpu, DeviceClockType *clock)
 {
 	(void)cpu;
+	stm32_device_clock = &clock->clock;
 	system_reset_requested = FALSE;
 	clock->clock = 0U;
 	clock->intclock = 0U;
