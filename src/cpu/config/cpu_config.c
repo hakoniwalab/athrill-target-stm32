@@ -11,6 +11,7 @@
 #include "thumb_fast.h"
 #include "device.h"
 #include "athrill_idle_spin_halt.h"
+#include "state_hash.h"
 
 /* STM32F76x/H743: 4 priority bits, FPv5-D16; Cortex-M7 r1p0. */
 /*
@@ -97,6 +98,11 @@ static uint32 pc_sample_start;
 static uint64 run_steps;		/* instructions of thumb_execute_run, without sampling */
 static FILE *pc_trace;
 static std_bool pc_trace_clocks;
+static enum {
+	STATE_HASH_UNCONFIGURED,
+	STATE_HASH_DISABLED,
+	STATE_HASH_ENABLED,
+} state_hash = STATE_HASH_UNCONFIGURED;
 uint32 cpu_pc_trace_skip_remaining;
 uint32 cpu_pc_trace_remaining;
 
@@ -211,6 +217,11 @@ static void print_final_state(void)
 
 	fprintf(stderr, "FINAL pc=0x%08x lr=0x%08x sp=0x%08x ipsr=%u halt=%d primask=%u basepri=0x%x\n",
 		core->reg.pc, core->reg.r[14], core->reg.r[13], core->m.ipsr, (int)core->is_halt, core->m.primask, core->m.basepri);
+	if (state_hash == STATE_HASH_ENABLED) {
+		/* cpu_init() can register this handler again on reset. */
+		state_hash = STATE_HASH_DISABLED;
+		stm32_print_state_hash(cpuemu_get_clock());
+	}
 }
 
 std_bool stm32_fp_host_fast = TRUE;
@@ -249,6 +260,12 @@ void cpu_init(void)
 	read_fp_mode();
 	open_pc_trace();
 	pc_sampling = (cpuemu_get_devcfg_value("DEBUG_PC_SAMPLE_START", &pc_sample_start) == STD_E_OK);
+	if (state_hash == STATE_HASH_UNCONFIGURED) {
+		uint32 value;
+
+		state_hash = ((cpuemu_get_devcfg_value("DEVICE_CONFIG_STATE_HASH", &value) == STD_E_OK)
+			&& (value == 1U)) ? STATE_HASH_ENABLED : STATE_HASH_DISABLED;
+	}
 	atexit(print_final_state);
 	for (i = 0; i < cpu_config_get_core_id_num(); i++) {
 		virtual_cpu.cores[i].core.core_id = i;

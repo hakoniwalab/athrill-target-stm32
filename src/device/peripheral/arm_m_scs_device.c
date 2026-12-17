@@ -32,9 +32,9 @@ static TargetCoreType *scs_core(void)
 	return &virtual_cpu.cores[0].core;
 }
 
-static uint32 systick_divider(const TargetCoreType *core)
+static uint32 systick_divider(const ArmMSysTickType *systick)
 {
-	return ((core->systick.csr & ARM_M_SYST_CLKSOURCE) != 0U) ? 1U : STM32_SYSTICK_EXTERNAL_DIVIDER;
+	return ((systick->csr & ARM_M_SYST_CLKSOURCE) != 0U) ? 1U : STM32_SYSTICK_EXTERNAL_DIVIDER;
 }
 
 /* SysTick up to the given clock. */
@@ -42,7 +42,7 @@ static void advance_to(uint64 clock)
 {
 	TargetCoreType *core = scs_core();
 	uint64 elapsed;
-	uint32 divider = systick_divider(core);
+	uint32 divider = systick_divider(&core->systick);
 
 	if (clock <= last_clock) {
 		return;
@@ -65,6 +65,17 @@ std_bool arm_m_scs_trace_enabled(void)
 	return (demcr & DEMCR_TRCENA) != 0U;
 }
 
+uint32 arm_m_scs_snapshot(uint64 clock, ArmMStateType *m, ArmMSysTickType *systick)
+{
+	/* An MMIO read of CSR would clear COUNTFLAG. */
+	if (clock > last_clock) {
+		uint64 elapsed = (clock - last_clock) + remainder;
+
+		ArmMSysTickClock(m, systick, elapsed / systick_divider(systick));
+	}
+	return demcr;
+}
+
 void arm_m_scs_tick(DeviceClockType *clock)
 {
 	TargetCoreType *core = scs_core();
@@ -76,7 +87,7 @@ void arm_m_scs_tick(DeviceClockType *clock)
 	if (ticks == 0U) {
 		return;
 	}
-	until = (ticks * systick_divider(core)) - remainder;
+	until = (ticks * systick_divider(&core->systick)) - remainder;
 	if (until < clock->min_intr_interval) {
 		clock->min_intr_interval = (until == 0U) ? 1U : until;
 	}

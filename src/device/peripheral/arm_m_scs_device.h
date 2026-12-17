@@ -19,6 +19,8 @@ extern MpuAddressRegionOperationType arm_m_scs_ops;
 
 void arm_m_scs_reset(void);
 std_bool arm_m_scs_trace_enabled(void);
+/* Bring copies of the exception and SysTick state to the given clock and return DEMCR. */
+uint32 arm_m_scs_snapshot(uint64 clock, ArmMStateType *m, ArmMSysTickType *systick);
 /* SysTick up to the device clock; the clocks to its next interrupt into min_intr_interval. */
 void arm_m_scs_tick(DeviceClockType *clock);
 

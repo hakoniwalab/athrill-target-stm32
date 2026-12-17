@@ -209,6 +209,14 @@ Athrill's `DEVICE_CONFIG_* = …` echoes and `DEVICE_TREE sha256=…` line. The
 `INFO: JIT block runs from C=…` statistics go to stderr, outside the
 byte comparison. The executed instruction count also matches across runs.
 
+Add `DEVICE_CONFIG_STATE_HASH 1` to the STM32 device configuration to compare
+final CPU and memory state. At exit, stderr includes `STATE clock=… registers=…`
+followed by a `STATE memory start=0x… size=0x… sha256=…` line for each backed ROM
+and RAM region in address-map order. The register digest uses fixed-width,
+little-endian fields in core order. Device regions are excluded. Use this option
+only with memory maps without `MMAP` lines, as a mapping can extend past the end
+of its file. The option defaults to off.
+
 | Release reference | Value |
 | --- | --- |
 | `px4_fmu-v5_default.elf` SHA-256 | `f8a78a13f3a545305cce45eeef677e4d436325ee6a6065b1753c387283f3d05e` |

@@ -19,6 +19,7 @@ extern MpuAddressRegionOperationType arm_m_dwt_ops;
 
 void arm_m_dwt_reset(void);
 void arm_m_dwt_trace_changed(void);
+void arm_m_dwt_snapshot(uint64 clock, uint32 *ctrl, uint32 *cyccnt);
 uint32 arm_m_dwt_read(uint32 addr, uint32 size);
 void arm_m_dwt_write(uint32 addr, uint32 size, uint32 value);
 

@@ -141,6 +141,7 @@ endif()
 
 set(DEVICE_SOURCES ${ATHRILL_DEVICE_COMMON_SOURCES} ${ATHRILL_DEVICE_THREAD_SOURCES}
   src/device/device.c
+  src/device/state_hash.c
   src/device/peripheral/arm_m_scs_device.c
   src/device/peripheral/arm_m_dwt.c
   src/device/target_host.c
@@ -157,7 +158,7 @@ endif()
 add_library(athrill_stm32_device STATIC ${DEVICE_SOURCES})
 target_include_directories(athrill_stm32_device PRIVATE
   "${ATHRILL_SRC_DIR}/device/peripheral/target" "${ATHRILL_SRC_DIR}/device/peripheral/serial/fifo"
-  "${ATHRILL_APL_DIR}/include")
+  "${ATHRILL_APL_DIR}/include" "${ATHRILL_DEVICE_DIR}/src")
 stm32_target(athrill_stm32_device)
 target_link_libraries(athrill_stm32_device PRIVATE athrill_device)
 
@@ -291,6 +292,10 @@ if(BUILD_TESTING)
   # USART3 through the console UART model and the firmware echoes it.
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
+    add_test(NAME hello-state-hash
+      COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/test/hello/test_state_hash.py"
+              $<TARGET_FILE:athrill3> "${CMAKE_CURRENT_BINARY_DIR}/test-hello-config.txt")
+    set_tests_properties(hello-state-hash PROPERTIES TIMEOUT 30)
     add_test(NAME ardupilot-dos-oracle
       COMMAND Python3::Interpreter -I
               "${CMAKE_CURRENT_SOURCE_DIR}/test/ardupilot/test_dos_oracle.py")

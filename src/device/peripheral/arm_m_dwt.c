@@ -27,15 +27,20 @@ static uint32 access_mask(uint32 addr, uint32 size)
 	return bytes << (8U * (addr & 3U));
 }
 
+static inline uint32 cycle_count_at(uint64 clock)
+{
+	if (clock > last_clock && arm_m_scs_trace_enabled() && ((control & DWT_CTRL_CYCCNTENA) != 0U)) {
+		return cycle_count + (uint32)(clock - last_clock);
+	}
+	return cycle_count;
+}
+
 static void advance_to(uint64 clock)
 {
-	if (clock <= last_clock) {
-		return;
+	if (clock > last_clock) {
+		cycle_count = cycle_count_at(clock);
+		last_clock = clock;
 	}
-	if (arm_m_scs_trace_enabled() && ((control & DWT_CTRL_CYCCNTENA) != 0U)) {
-		cycle_count += (uint32)(clock - last_clock);
-	}
-	last_clock = clock;
 }
 
 void arm_m_dwt_reset(void)
@@ -48,6 +53,12 @@ void arm_m_dwt_reset(void)
 void arm_m_dwt_trace_changed(void)
 {
 	advance_to(cpuemu_get_clock());
+}
+
+void arm_m_dwt_snapshot(uint64 clock, uint32 *ctrl, uint32 *cyccnt)
+{
+	*ctrl = DWT_CTRL_NUMCOMP | control;
+	*cyccnt = cycle_count_at(clock);
 }
 
 uint32 arm_m_dwt_read(uint32 addr, uint32 size)
