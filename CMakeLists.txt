@@ -175,8 +175,9 @@ stm32_target(athrill_std)
 
 add_executable(athrill3 "${ATHRILL_MAIN_ENTRY_SOURCE}")
 stm32_target(athrill3)
-target_link_libraries(athrill3 PRIVATE athrill_main athrill_cui athrill_stm32_cpu
+set(STM32_EXECUTABLE_LIBRARIES athrill_main athrill_cui athrill_stm32_cpu
   athrill_stm32_device athrill_bus athrill_loader athrill_mpu athrill_std athrill_stm32_config)
+target_link_libraries(athrill3 PRIVATE ${STM32_EXECUTABLE_LIBRARIES})
 if(ATHRILL_HAKONIWA_RPATH)
   set_target_properties(athrill3 PROPERTIES BUILD_RPATH "${ATHRILL_HAKONIWA_RPATH}" INSTALL_RPATH "${ATHRILL_HAKONIWA_RPATH}")
 endif()
@@ -242,15 +243,27 @@ if(BUILD_TESTING)
   # is an athrill-device model built from a Devicetree, so they run with the
   # Pixhawk 4 board (F7, USART3 enabled); nothing else of the board is used.
   set(STM32_TEST_DTB "${ATHRILL_DEVICE_DIR}/boards/pixhawk4/pixhawk4.dtb")
-  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/test/hello/device_config.txt" _hello_config)
+  set(STM32_TEST_HELLO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/test/hello")
+  file(READ "${STM32_TEST_HELLO_DIR}/device_config.txt" _hello_config)
   file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/test-hello-config.txt"
     "${_hello_config}DEVICE_CONFIG_DEVICE_TREE ${STM32_TEST_DTB}\n")
   # Bare-metal hello world (test/hello, prebuilt ELF from the Docker toolchain).
   add_test(NAME hello-usart3
-    COMMAND athrill3 -c1 -m "${CMAKE_CURRENT_SOURCE_DIR}/test/hello/memory.txt"
+    COMMAND athrill3 -c1 -m "${STM32_TEST_HELLO_DIR}/memory.txt"
             -d "${CMAKE_CURRENT_BINARY_DIR}/test-hello-config.txt"
-            -t 100000 "${CMAKE_CURRENT_SOURCE_DIR}/test/hello/hello.elf")
+            -t 100000 "${STM32_TEST_HELLO_DIR}/hello.elf")
   set_tests_properties(hello-usart3 PROPERTIES PASS_REGULAR_EXPRESSION "Hello, Athrill STM32!")
+  add_executable(test_machine_single_instance test/machine/test_machine_single_instance.cpp)
+  stm32_target(test_machine_single_instance)
+  target_link_libraries(test_machine_single_instance PRIVATE ${STM32_EXECUTABLE_LIBRARIES})
+  if(ATHRILL_STM32_COVERAGE)
+    target_link_options(test_machine_single_instance PRIVATE -fprofile-instr-generate)
+  endif()
+  set(machine_test_args "${STM32_TEST_HELLO_DIR}/memory.txt"
+    "${CMAKE_CURRENT_BINARY_DIR}/test-hello-config.txt" "${STM32_TEST_HELLO_DIR}/hello.elf")
+  add_test(NAME machine-single-instance COMMAND test_machine_single_instance race ${machine_test_args})
+  add_test(NAME machine-single-instance-missing-memory COMMAND test_machine_single_instance missing-memory ${machine_test_args})
+  set_tests_properties(machine-single-instance machine-single-instance-missing-memory PROPERTIES TIMEOUT 30)
   # The shell-script tests run with sh; on Windows the one from Git for Windows,
   # and without it those tests are not registered.
   set(STM32_TEST_SH sh)
