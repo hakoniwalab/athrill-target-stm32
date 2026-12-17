@@ -26,20 +26,14 @@ static uint32 demcr;
 #define DEMCR_OFFSET	0xDFCU
 #define DEMCR_TRCENA	(1U << 24)
 
-static TargetCoreType *scs_core(void)
-{
-	return &virtual_cpu.cores[0].core;
-}
-
 static uint32 systick_divider(const ArmMSysTickType *systick)
 {
 	return ((systick->csr & ARM_M_SYST_CLKSOURCE) != 0U) ? 1U : STM32_SYSTICK_EXTERNAL_DIVIDER;
 }
 
 /* SysTick up to the given clock. */
-static void advance_to(uint64 clock)
+static void advance_to(TargetCoreType *core, uint64 clock)
 {
-	TargetCoreType *core = scs_core();
 	uint64 elapsed;
 	uint32 divider = systick_divider(&core->systick);
 
@@ -77,11 +71,11 @@ uint32 arm_m_scs_snapshot(uint64 clock, ArmMStateType *m, ArmMSysTickType *systi
 
 void arm_m_scs_tick(DeviceClockType *clock)
 {
-	TargetCoreType *core = scs_core();
+	TargetCoreType *core = stm32_device_core;
 	uint64 ticks;
 	uint64 until;
 
-	advance_to(clock->clock);
+	advance_to(core, clock->clock);
 	ticks = ArmMSysTickTicksToInterrupt(&core->systick);
 	if (ticks == 0U) {
 		return;
@@ -99,11 +93,11 @@ static uint32 offset_of(MpuAddressRegionType *r, AthrillAddrType a)
 
 static uint32 read_register(MpuAddressRegionType *r, AthrillAddrType a, uint32 size)
 {
-	TargetCoreType *core = scs_core();
+	TargetCoreType *core = stm32_device_core;
 	uint32 offset = offset_of(r, a);
 	uint32 value;
 
-	advance_to(*stm32_device_clock);
+	advance_to(core, *stm32_device_clock);
 	if ((offset & ~3U) == DEMCR_OFFSET) {
 		uint32 mask = (size >= 4U) ? 0xFFFFFFFFU : ((1U << (8U * size)) - 1U);
 
@@ -116,10 +110,10 @@ static uint32 read_register(MpuAddressRegionType *r, AthrillAddrType a, uint32 s
 
 static void write_register(MpuAddressRegionType *r, AthrillAddrType a, uint32 size, uint32 value)
 {
-	TargetCoreType *core = scs_core();
+	TargetCoreType *core = stm32_device_core;
 	uint32 offset = offset_of(r, a);
 
-	advance_to(*stm32_device_clock);
+	advance_to(core, *stm32_device_clock);
 	if ((offset & ~3U) == DEMCR_OFFSET) {
 		uint32 bytes = (size >= 4U) ? 0xFFFFFFFFU : ((1U << (8U * size)) - 1U);
 		uint32 mask = bytes << (8U * (offset & 3U));

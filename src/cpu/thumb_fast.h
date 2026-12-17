@@ -14,7 +14,4 @@
 ThumbExec16 thumb_fast_executor16(uint16 insn);
 ThumbExec32 thumb_fast_executor32(uint32 insn);
 
-/* DEVICE_CONFIG_ARM_EXEC_MODE: TRUE for fast (default), FALSE for strict. */
-extern std_bool stm32_exec_fast;
-
 #endif /* ATHRILL_STM32_THUMB_FAST_H */

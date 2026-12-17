@@ -43,13 +43,18 @@ static AthrillAddrType arm_canonical_address(AthrillAddrType address)
 	return address & ~(AthrillAddrType)1U;
 }
 
+static void arm_invalidate_code(AthrillAddrType address, uint32 size)
+{
+	thumb_invalidate_code(&virtual_cpu.cores[0].core, address, size);
+}
+
 static const AthrillHostFunctionTargetOps arm_host_function_ops = {
 	.name = "Arm AAPCS",
 	.arg = arm_argument,
 	.set_result = arm_set_result,
 	.return_from_call = arm_return_from_call,
 	.canonical_address = arm_canonical_address,
-	.invalidate_code = thumb_invalidate_code,
+	.invalidate_code = arm_invalidate_code,
 };
 
 void stm32_host_function_init(void)

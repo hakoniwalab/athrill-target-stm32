@@ -9,6 +9,7 @@
 #define ATHRILL_STM32_THUMB_EXEC_H
 
 #include "arm_target_profile.h"
+#include "arm_common/arm_m_exception.h"
 
 typedef Std_ReturnType (*ThumbExec16)(TargetCoreType *core, uint16 insn);
 typedef Std_ReturnType (*ThumbExec32)(TargetCoreType *core, uint32 insn);
@@ -27,8 +28,20 @@ Std_ReturnType thumb_execute16(TargetCoreType *core, uint16 insn);
 /* insn: the first halfword in bits 31:16, the second in bits 15:0. */
 Std_ReturnType thumb_execute32(TargetCoreType *core, uint32 insn);
 
+static inline std_bool stm32_halt_ready(TargetCoreType *core)
+{
+	return (core->reg.itstate == 0U) && (ArmMPendingToTakeFast(&core->m) == 0U);
+}
+
+static inline std_bool stm32_idle_ready(TargetCoreType *core)
+{
+	AthrillAddrType idle_pc = core->context.halt->idle_pc;
+
+	return (idle_pc != 0U) && (core->reg.pc == idle_pc) && stm32_halt_ready(core);
+}
+
 /* Hook for the core-owned branch-to-self halt policy. */
-std_bool thumb_is_branch_to_self(CoreIdType core_id, AthrillAddrType pc);
+std_bool thumb_is_branch_to_self(TargetCoreType *core, AthrillAddrType pc);
 
 #ifdef ATHRILL_ENABLE_JIT
 /* thumb_gen32.c: the single-precision arithmetic of the JIT (regs: d | n << 8 | m << 16) */

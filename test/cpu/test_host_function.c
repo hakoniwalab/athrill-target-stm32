@@ -14,7 +14,16 @@
 #define RAM_BASE 0x20000000U
 #define DEVICE_BASE 0x40000000U
 
-CpuType virtual_cpu;
+ATHRILL_CPU_DEFINITION
+#ifdef ATHRILL_ENABLE_MULTI_INSTANCE
+static CpuType test_cpu;
+
+CpuType *athrill_current_cpu(void)
+{
+	return &test_cpu;
+}
+#endif
+
 static uint8 ram[256];
 static uint32 invalidations;
 
@@ -69,8 +78,9 @@ Std_ReturnType mpu_get_host_memory(CoreIdType core_id, AthrillAddrType address,
 	return STD_E_OK;
 }
 
-void thumb_invalidate_code(AthrillAddrType address, uint32 size)
+void thumb_invalidate_code(TargetCoreType *core, AthrillAddrType address, uint32 size)
 {
+	(void)core;
 	(void)address;
 	(void)size;
 	invalidations++;

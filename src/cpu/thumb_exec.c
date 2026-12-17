@@ -11,6 +11,8 @@
 #include "device.h"
 #include "athrill_host_function_internal.h"
 #include "athrill_idle_spin_halt.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(_MSC_VER)
@@ -57,7 +59,7 @@ static Std_ReturnType fetch(const TargetCoreType *core, uint32 address, uint32 *
 #define DECODE_CACHE_BITS	20U
 #define DECODE_CACHE_SIZE	(1U << DECODE_CACHE_BITS)
 
-typedef struct {
+typedef struct ThumbDecoded {
 	uint32 pc;		/* odd: empty */
 	uint32 insn;		/* as fetch() returns it */
 	uint16 length;
@@ -74,8 +76,19 @@ typedef struct {
 #endif
 } ThumbDecodedType;
 
-static ThumbDecodedType decode_cache[DECODE_CACHE_SIZE];
-static std_bool decode_cache_ready = FALSE;
+void thumb_init_decode_cache(TargetCoreType *core)
+{
+	size_t size = DECODE_CACHE_SIZE * sizeof(ThumbDecodedType);
+
+	if (core->context.decode_cache == NULL) {
+		core->context.decode_cache = malloc(size);
+		if (core->context.decode_cache == NULL) {
+			fprintf(stderr, "ERROR: cannot allocate Thumb decode cache\n");
+			abort();
+		}
+		memset(core->context.decode_cache, 0xFF, size);
+	}
+}
 
 /* B/B<c> whose encoded target is its own address. */
 static std_bool branch_to_self(uint32 insn, uint32 length)
@@ -118,7 +131,7 @@ static Std_ReturnType undefined32(TargetCoreType *core, uint32 insn)
 
 static Std_ReturnType guest_execute16(TargetCoreType *core, uint16 insn)
 {
-	ThumbExec16 exec = stm32_exec_fast ? thumb_fast_executor16(insn) : NULL;
+	ThumbExec16 exec = core->context.exec_fast ? thumb_fast_executor16(insn) : NULL;
 
 	if (exec == NULL) {
 		exec = thumb_executor16(insn);
@@ -128,7 +141,7 @@ static Std_ReturnType guest_execute16(TargetCoreType *core, uint16 insn)
 
 static Std_ReturnType guest_execute32(TargetCoreType *core, uint32 insn)
 {
-	ThumbExec32 exec = stm32_exec_fast ? thumb_fast_executor32(insn) : NULL;
+	ThumbExec32 exec = core->context.exec_fast ? thumb_fast_executor32(insn) : NULL;
 
 	if (exec == NULL) {
 		exec = thumb_executor32(insn);
@@ -157,31 +170,27 @@ static Std_ReturnType host_execute32(TargetCoreType *core, uint32 insn)
 }
 
 /* A miss: the instruction at pc decoded into its cache entry; NULL when pc is not in memory. */
-COLD_PATH static const ThumbDecodedType *decode_into(ThumbDecodedType *e, uint32 pc)
+COLD_PATH static const ThumbDecodedType *decode_into(TargetCoreType *core, ThumbDecodedType *e, uint32 pc)
 {
-	const uint8 *p = memory_window_code_pointer(pc, 2U);
+	const uint8 *p = memory_window_code_pointer(core, pc, 2U);
 	const uint8 *p2;
 	uint16 hw1;
 
 	if (p == NULL) {
 		return NULL;
 	}
-	if (!decode_cache_ready) {
-		memset(decode_cache, 0xFF, sizeof(decode_cache));
-		decode_cache_ready = TRUE;
-	}
 	hw1 = halfword(p);
 #ifdef ATHRILL_ENABLE_JIT
 	e->jit_code = NULL;
 	e->jit_failed_epoch = 0U;
 #endif
-	e->rom = memory_window_code_is_rom();
+	e->rom = memory_window_code_is_rom(core);
 	if (t32_decode16(hw1) != T32_16_WIDE) {
 		e->pc = pc;
 		e->insn = hw1;
 		e->length = 2U;
 		e->branch_to_self = branch_to_self(e->insn, e->length);
-		e->exec16 = stm32_exec_fast ? thumb_fast_executor16(hw1) : NULL;
+		e->exec16 = core->context.exec_fast ? thumb_fast_executor16(hw1) : NULL;
 		if (e->exec16 == NULL) {
 			e->exec16 = thumb_executor16(hw1);
 		}
@@ -194,17 +203,17 @@ COLD_PATH static const ThumbDecodedType *decode_into(ThumbDecodedType *e, uint32
 		e->exec32 = NULL;
 		return e;
 	}
-	p2 = memory_window_code_pointer(pc + 2U, 2U);
+	p2 = memory_window_code_pointer(core, pc + 2U, 2U);
 	if (p2 == NULL) {
 		return NULL;
 	}
-	e->rom = e->rom && memory_window_code_is_rom();
+	e->rom = e->rom && memory_window_code_is_rom(core);
 	e->pc = pc;
 	e->insn = ((uint32)hw1 << 16) | halfword(p2);
 	e->length = 4U;
 	e->branch_to_self = branch_to_self(e->insn, e->length);
 	e->exec16 = NULL;
-	e->exec32 = stm32_exec_fast ? thumb_fast_executor32(e->insn) : NULL;
+	e->exec32 = core->context.exec_fast ? thumb_fast_executor32(e->insn) : NULL;
 	if (e->exec32 == NULL) {
 		e->exec32 = thumb_executor32(e->insn);
 	}
@@ -222,13 +231,13 @@ static void thumb_jit_code_changed(void);
 #endif
 static uint64 thumb_branch_to_self_rest(TargetCoreType *core, uint32 pc, uint64 rest, uint64 *clock);
 
-void thumb_invalidate_code(AthrillAddrType address, uint32 size)
+void thumb_invalidate_code(TargetCoreType *core, AthrillAddrType address, uint32 size)
 {
 	uint64 first;
 	uint64 end;
 	uint64 pc;
 
-	if (!decode_cache_ready || (size == 0U)) {
+	if ((core->context.decode_cache == NULL) || (size == 0U)) {
 		return;
 	}
 #ifdef ATHRILL_ENABLE_JIT
@@ -238,7 +247,7 @@ void thumb_invalidate_code(AthrillAddrType address, uint32 size)
 	first &= ~1ULL;
 	end = (uint64)address + size;
 	for (pc = first; (pc < end) && (pc <= UINT32_MAX); pc += 2U) {
-		ThumbDecodedType *entry = &decode_cache[((uint32)pc >> 1) & (DECODE_CACHE_SIZE - 1U)];
+		ThumbDecodedType *entry = &core->context.decode_cache[((uint32)pc >> 1) & (DECODE_CACHE_SIZE - 1U)];
 		if (entry->pc == (uint32)pc) {
 			entry->pc = 1U;
 		}
@@ -246,30 +255,27 @@ void thumb_invalidate_code(AthrillAddrType address, uint32 size)
 }
 
 /* The cached instruction at pc, decoded on a miss; NULL when pc is not in memory. */
-static inline const ThumbDecodedType *decoded_at(uint32 pc)
+static inline const ThumbDecodedType *decoded_at(TargetCoreType *core, uint32 pc)
 {
-	ThumbDecodedType *e = &decode_cache[(pc >> 1) & (DECODE_CACHE_SIZE - 1U)];
+	ThumbDecodedType *e = &core->context.decode_cache[(pc >> 1) & (DECODE_CACHE_SIZE - 1U)];
 	const uint8 *p;
 
 	if (e->pc == pc) {
 		if (e->rom) {
 			return e;
 		}
-		p = memory_window_code_pointer(pc, e->length);
+		p = memory_window_code_pointer(core, pc, e->length);
 		if ((p != NULL) && ((e->length == 2U) ? (e->insn == halfword(p))
 			: (e->insn == (((uint32)halfword(p) << 16) | halfword(p + 2U))))) {
 			return e;
 		}
 	}
-	return decode_into(e, pc);
+	return decode_into(core, e, pc);
 }
 
-std_bool thumb_is_branch_to_self(CoreIdType core_id, AthrillAddrType pc)
+std_bool thumb_is_branch_to_self(TargetCoreType *core, AthrillAddrType pc)
 {
-	const ThumbDecodedType *decoded;
-
-	(void)core_id;
-	decoded = decoded_at((uint32)pc);
+	const ThumbDecodedType *decoded = decoded_at(core, (uint32)pc);
 	return (decoded != NULL) && decoded->branch_to_self;
 }
 
@@ -365,11 +371,11 @@ COLD_PATH static Std_ReturnType execute_slow(TargetCoreType *core)
 		core->m.cfsr |= ARM_M_UFSR_INVSTATE << 16;
 		return take(core, ArmMTakeSynchronous(core, ARM_M_EXC_USAGEFAULT, core->reg.pc));
 	}
-	cpu_trace_pc(core->reg.pc);
+	cpu_trace_pc(core, core->reg.pc);
 	core->it_written = FALSE;
 	core->sync_exception = 0U;
 	core->exc_return_pending = FALSE;
-	decoded = decoded_at(core->reg.pc);
+	decoded = decoded_at(core, core->reg.pc);
 	if (decoded != NULL) {
 		core->reg.next_pc = core->reg.pc + decoded->length;
 		if (decoded->length == 2U) {
@@ -400,6 +406,15 @@ COLD_PATH static Std_ReturnType execute_slow(TargetCoreType *core)
 	return complete(core, err);
 }
 
+static inline void thumb_spin_halt(TargetCoreType *core, uint32 pc)
+{
+	const AthrillIdleSpinHaltState *halt = core->context.halt;
+
+	if (halt->spin_halt && stm32_halt_ready(core) && thumb_is_branch_to_self(core, pc)) {
+		core->is_halt = TRUE;
+	}
+}
+
 /*
  * One step. The common case, kept short: no exception to look at, the
  * instruction in the decode cache, nothing asked for after it.
@@ -417,11 +432,11 @@ static inline Std_ReturnType execute_one(TargetCoreType *core)
 	if (core->m.pending_check || core->m.priority_check || core->m.lockup || !core->m.epsr_t) {
 		return execute_slow(core);
 	}
-	decoded = decoded_at(core->reg.pc);
+	decoded = decoded_at(core, core->reg.pc);
 	if (decoded == NULL) {
 		return execute_slow(core);
 	}
-	cpu_trace_pc(core->reg.pc);
+	cpu_trace_pc(core, core->reg.pc);
 	core->reg.next_pc = core->reg.pc + decoded->length;
 	core->it_written = FALSE;
 	core->sync_exception = 0U;
@@ -440,7 +455,7 @@ static inline Std_ReturnType execute_one(TargetCoreType *core)
 	}
 	core->reg.pc = core->reg.next_pc;
 	if ((core->reg.pc == pc) && decoded->branch_to_self && !in_it) {
-		athrill_idle_spin_halt_after_execute(core->core_id, pc);
+		thumb_spin_halt(core, pc);
 	}
 	return STD_E_OK;
 }
@@ -627,9 +642,9 @@ static std_bool thumb_jit_is_host(const ThumbDecodedType *e)
 }
 
 /* The cached ROM entry for pc, or NULL (no check of the bytes needed: ROM). */
-static inline ThumbDecodedType *thumb_jit_entry(uint32 pc)
+static inline ThumbDecodedType *thumb_jit_entry(const TargetCoreType *core, uint32 pc)
 {
-	ThumbDecodedType *e = &decode_cache[(pc >> 1) & (DECODE_CACHE_SIZE - 1U)];
+	ThumbDecodedType *e = &core->context.decode_cache[(pc >> 1) & (DECODE_CACHE_SIZE - 1U)];
 
 	if ((e->pc != pc) || !e->rom) {
 		return NULL;
@@ -817,11 +832,11 @@ static uint32 thumb_jit_cond_mask(uint32 cond)
 }
 
 /* A word of ROM at address, for a literal load (FALSE: not ROM). */
-static std_bool thumb_jit_rom_word(uint32 address, uint32 *value)
+static std_bool thumb_jit_rom_word(TargetCoreType *core, uint32 address, uint32 *value)
 {
-	const uint8 *p = memory_window_code_pointer(address, 4U);
+	const uint8 *p = memory_window_code_pointer(core, address, 4U);
 
-	if ((p == NULL) || !memory_window_code_is_rom()) {
+	if ((p == NULL) || !memory_window_code_is_rom(core)) {
 		return FALSE;
 	}
 	memcpy(value, p, 4U);
@@ -868,7 +883,7 @@ static void thumb_jit_cond_branch(AthrillJitBuilder *b, uint32 cond, uint32 targ
  * ends after it (an unconditional branch, written as a chain exit to its
  * target). A conditional branch adds its taken exit to *taken.
  */
-static std_bool thumb_jit_native(AthrillJitBuilder *b, const ThumbDecodedType *e, std_bool *ends,
+static std_bool thumb_jit_native(TargetCoreType *core, AthrillJitBuilder *b, const ThumbDecodedType *e, std_bool *ends,
 				 ThumbJitTaken *taken, uint32 *taken_count)
 {
 	uint32 pc = e->pc;
@@ -1126,7 +1141,7 @@ static std_bool thumb_jit_native(AthrillJitBuilder *b, const ThumbDecodedType *e
 				  TJ_R(t32_SUB_r_T1_Rm(insn)), TRUE);
 		return TRUE;
 	case T32_16_LDR_l_T1:
-		if (!thumb_jit_rom_word((pc4 & ~3U) + (t32_LDR_l_T1_imm8(insn) << 2), &value)) {
+		if (!thumb_jit_rom_word(core, (pc4 & ~3U) + (t32_LDR_l_T1_imm8(insn) << 2), &value)) {
 			return FALSE;
 		}
 		THUMB_JIT_DIFF_COUNT(b, THUMB_JIT_DIFF_LDR_LITERAL);
@@ -1391,11 +1406,11 @@ typedef struct {
 } ThumbJitSlow;
 
 /* The plain memory region holding addr (memory_window_region(): the windows unchanged). */
-static void thumb_jit_find_region(ThumbJitRegion *r, uint32 addr, std_bool writable)
+static void thumb_jit_find_region(const TargetCoreType *core, ThumbJitRegion *r, uint32 addr, std_bool writable)
 {
 	MemoryWindowType region;
 
-	if (!memory_window_region(addr, &region) || (region.writable != writable) || (region.size < 4U)) {
+	if (!memory_window_region(core, addr, &region) || (region.writable != writable) || (region.size < 4U)) {
 		return;
 	}
 	r->start = region.start;
@@ -1405,15 +1420,15 @@ static void thumb_jit_find_region(ThumbJitRegion *r, uint32 addr, std_bool writa
 }
 
 /* thumb_jit_rams: every writable plain memory region of at least a word, the one holding sp first */
-static void thumb_jit_find_rams(uint32 sp)
+static void thumb_jit_find_rams(const TargetCoreType *core, uint32 sp)
 {
 	MemoryWindowType all[32];
 	ThumbJitRegion stack;
-	uint32 n = memory_window_regions(all, 32U);
+	uint32 n = memory_window_regions(core, all, 32U);
 	uint32 i;
 
 	memset(&stack, 0, sizeof(stack));
-	thumb_jit_find_region(&stack, sp, TRUE);
+	thumb_jit_find_region(core, &stack, sp, TRUE);
 	thumb_jit_ram_count = 0U;
 	if (stack.known) {
 		thumb_jit_rams[thumb_jit_ram_count++] = stack;
@@ -1592,7 +1607,7 @@ static void thumb_jit_transfer_list(AthrillJitBuilder *b, uint32 registers, std_
  * STR.W (imm12), LDRD/STRD (offset), LDM.W (no PC), STMDB, VLDR/VSTR and
  * VLDM/VSTM (single precision), VLDR literal from ROM as a constant.
  */
-static std_bool thumb_jit_native_memory32(AthrillJitBuilder *b, const ThumbDecodedType *e, ThumbJitSlow *slow)
+static std_bool thumb_jit_native_memory32(TargetCoreType *core, AthrillJitBuilder *b, const ThumbDecodedType *e, ThumbJitSlow *slow)
 {
 	uint32 insn = e->insn;
 	T32Decode32Id id = t32_decode32(insn);
@@ -1711,7 +1726,7 @@ static std_bool thumb_jit_native_memory32(AthrillJitBuilder *b, const ThumbDecod
 		imm = t32w_VLDR_l_T1_S_imm8(insn) << 2;
 		value = ((e->pc + 4U) & ~3U);
 		value = (t32w_VLDR_l_T1_S_U(insn) != 0U) ? (value + imm) : (value - imm);
-		if (!thumb_jit_rom_word(value, &value)) {
+		if (!thumb_jit_rom_word(core, value, &value)) {
 			return FALSE;
 		}
 		d = TJ_SREG(t32w_VLDR_l_T1_S_Vd(insn), t32w_VLDR_l_T1_S_D(insn));
@@ -2001,7 +2016,7 @@ static std_bool thumb_jit_native_fp(AthrillJitBuilder *b, const ThumbDecodedType
  * Emits a load or store natively with its C path in *slow (filled in);
  * FALSE: not one of these. POP {.., PC} goes on to the shared taken exit.
  */
-static std_bool thumb_jit_native_memory(AthrillJitBuilder *b, const ThumbDecodedType *e, ThumbJitSlow *slow,
+static std_bool thumb_jit_native_memory(TargetCoreType *core, AthrillJitBuilder *b, const ThumbDecodedType *e, ThumbJitSlow *slow,
 					AthrillJitLabel *taken)
 {
 	uint16 insn = (uint16)e->insn;
@@ -2017,7 +2032,7 @@ static std_bool thumb_jit_native_memory(AthrillJitBuilder *b, const ThumbDecoded
 		return FALSE;
 	}
 	if (e->length == 4U) {
-		return thumb_jit_native_memory32(b, e, slow);
+		return thumb_jit_native_memory32(core, b, e, slow);
 	}
 	switch (t32_decode16(insn)) {
 	case T32_16_LDRH_i_T1:
@@ -2190,7 +2205,7 @@ static std_bool thumb_jit_native_memory(AthrillJitBuilder *b, const ThumbDecoded
 	return TRUE;
 }
 
-static AthrillJitCode *thumb_jit_translate(uint32 start, uint32 *length_out)
+static AthrillJitCode *thumb_jit_translate(TargetCoreType *core, uint32 start, uint32 *length_out)
 {
 	AthrillJitBuilder *b;
 	AthrillAddrType idle_pc = athrill_idle_spin_halt_idle_pc();
@@ -2211,7 +2226,7 @@ static AthrillJitCode *thumb_jit_translate(uint32 start, uint32 *length_out)
 	std_bool native_end = FALSE;
 
 	while (length < THUMB_JIT_MAX_LENGTH) {
-		ThumbDecodedType *e = thumb_jit_entry(pc);
+		ThumbDecodedType *e = thumb_jit_entry(core, pc);
 
 		if ((e == NULL) || thumb_jit_is_host(e) || ((length != 0U) && ((AthrillAddrType)pc == idle_pc))) {
 			break;
@@ -2236,7 +2251,7 @@ static AthrillJitCode *thumb_jit_translate(uint32 start, uint32 *length_out)
 				fits = FALSE;
 			}
 			for (k = 0U; fits && (k < n); k++) {
-				ThumbDecodedType *f = thumb_jit_entry(body_pc);
+				ThumbDecodedType *f = thumb_jit_entry(core, body_pc);
 
 				if ((f == NULL) || thumb_jit_is_host(f) || thumb_jit_is_it(f)
 					|| ((AthrillAddrType)body_pc == idle_pc)) {
@@ -2251,7 +2266,7 @@ static AthrillJitCode *thumb_jit_translate(uint32 start, uint32 *length_out)
 			}
 			it_head[length - 1U] = TRUE;
 			for (k = 0U; k < n; k++) {
-				ThumbDecodedType *f = thumb_jit_entry(pc);
+				ThumbDecodedType *f = thumb_jit_entry(core, pc);
 
 				list[length] = f;
 				it_before[length] = (sint32)st;
@@ -2308,14 +2323,14 @@ static AthrillJitCode *thumb_jit_translate(uint32 start, uint32 *length_out)
 			athrill_jit_mov(b, TJ_CORE(it_written, 4), athrill_jit_imm(0));
 			continue;
 		}
-		if (thumb_jit_native(b, e, &ends, taken_exits, &taken_count)) {
+		if (thumb_jit_native(core, b, e, &ends, taken_exits, &taken_count)) {
 			if (ends) {
 				native_end = TRUE;
 				break;
 			}
 			continue;
 		}
-		if (thumb_jit_native_memory(b, e, &slows[slow_count], taken)
+		if (thumb_jit_native_memory(core, b, e, &slows[slow_count], taken)
 			|| thumb_jit_native_fp(b, e, &slows[slow_count])) {
 			slow_count++;
 			continue;
@@ -2388,8 +2403,8 @@ static inline uint64 thumb_jit_run(TargetCoreType *core, uint64 budget, uint64 *
 	if (thumb_jit_clock == NULL) {
 		thumb_jit_clock = clock;
 		/* plain memory for the native loads and stores: every RAM region (the stack's first), the code's ROM */
-		thumb_jit_find_rams(core->reg.r[13]);
-		thumb_jit_find_region(&thumb_jit_rom, pc, FALSE);
+		thumb_jit_find_rams(core, core->reg.r[13]);
+		thumb_jit_find_region(core, &thumb_jit_rom, pc, FALSE);
 	}
 	if (core->m.priority_check && !core->m.pending_check) {
 		(void)thumb_priority_settled(core);	/* as execute_slow() would before the instruction */
@@ -2403,7 +2418,7 @@ static inline uint64 thumb_jit_run(TargetCoreType *core, uint64 budget, uint64 *
 #endif
 		return 0U;
 	}
-	e = thumb_jit_entry(pc);
+	e = thumb_jit_entry(core, pc);
 	if ((e == NULL) || thumb_jit_is_host(e)) {
 		return 0U;
 	}
@@ -2411,7 +2426,7 @@ static inline uint64 thumb_jit_run(TargetCoreType *core, uint64 budget, uint64 *
 		if ((e->jit_failed_epoch == thumb_jit_epoch) && (e->jit_code == NULL)) {
 			return 0U;	/* this block could not be translated in this epoch */
 		}
-		fresh = thumb_jit_translate(pc, &length);
+		fresh = thumb_jit_translate(core, pc, &length);
 		if (fresh == NULL) {
 			e->jit_failed_epoch = thumb_jit_epoch;
 			thumb_jit_failures++;
@@ -2447,7 +2462,7 @@ static inline uint64 thumb_jit_run(TargetCoreType *core, uint64 budget, uint64 *
 		athrill_jit_chain_link(thumb_jit_pending_slot, code);
 	}
 	thumb_jit_pending_slot = NULL;
-	if (thumb_jit_pending_indirect && ((AthrillAddrType)pc != athrill_idle_spin_halt_idle_pc())) {
+	if (thumb_jit_pending_indirect && ((AthrillAddrType)pc != core->context.halt->idle_pc)) {
 		athrill_jit_chain_indirect_set(pc, code);
 	}
 	thumb_jit_pending_indirect = FALSE;
@@ -2479,10 +2494,10 @@ static inline uint64 thumb_jit_run(TargetCoreType *core, uint64 budget, uint64 *
 		/* the last instruction asked for complete(): PC is still its own */
 		*err = complete(core, (Std_ReturnType)thumb_jit_ctx.err);
 	} else if (thumb_jit_ctx.exit_kind == THUMB_JIT_EXIT_SELF) {
-		const ThumbDecodedType *self = thumb_jit_entry(core->reg.pc);
+		const ThumbDecodedType *self = thumb_jit_entry(core, core->reg.pc);
 
 		if ((self != NULL) && self->branch_to_self) {
-			athrill_idle_spin_halt_after_execute(core->core_id, core->reg.pc);
+			thumb_spin_halt(core, core->reg.pc);
 			if (done < budget) {
 				done += thumb_branch_to_self_rest(core, core->reg.pc, budget - done, clock);
 			}
@@ -2505,9 +2520,9 @@ static inline uint64 thumb_jit_run(TargetCoreType *core, uint64 budget, uint64 *
  */
 static uint64 thumb_branch_to_self_rest(TargetCoreType *core, uint32 pc, uint64 rest, uint64 *clock)
 {
-	const ThumbDecodedType *e = &decode_cache[(pc >> 1) & (DECODE_CACHE_SIZE - 1U)];
+	const ThumbDecodedType *e = &core->context.decode_cache[(pc >> 1) & (DECODE_CACHE_SIZE - 1U)];
 
-	if (athrill_idle_spin_halt_spin_enabled() || (e->pc != pc) || !e->branch_to_self || core->is_halt
+	if (core->context.halt->spin_halt || (e->pc != pc) || !e->branch_to_self || core->is_halt
 		|| (core->reg.itstate != 0U)
 		|| core->m.pending_check || core->m.priority_check || core->m.lockup || !core->m.epsr_t
 		|| stm32_device_accessed || core->reset_pending || core->scs.reset_requested) {
@@ -2521,12 +2536,11 @@ Std_ReturnType thumb_execute_run(TargetCoreType *core, uint64 max_clocks, uint64
 {
 	Std_ReturnType err = STD_E_OK;
 	uint64 n = 0U;
-	/* idle_ready() is FALSE at any other PC: asked only there */
-	AthrillAddrType idle_pc = athrill_idle_spin_halt_idle_pc();
+	AthrillAddrType idle_pc = core->context.halt->idle_pc;
 
 	while ((n < max_clocks) && !core->is_halt && !stm32_device_accessed && !core->reset_pending
 		&& !core->scs.reset_requested) {
-		if (((AthrillAddrType)core->reg.pc == idle_pc) && athrill_idle_spin_halt_idle_ready(core->core_id)) {
+		if (((AthrillAddrType)core->reg.pc == idle_pc) && stm32_idle_ready(core)) {
 			break;
 		}
 #ifdef ATHRILL_ENABLE_JIT

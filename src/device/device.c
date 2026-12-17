@@ -15,6 +15,7 @@ static std_bool exdev_initialized = FALSE;
 
 std_bool stm32_device_accessed = FALSE;
 const uint64 *stm32_device_clock;
+TargetCoreType *stm32_device_core;
 static std_bool system_reset_requested = FALSE;
 
 void stm32_device_request_system_reset(void)
@@ -48,7 +49,7 @@ static void log_tick_order(void)
 
 void device_init(CpuType *cpu, DeviceClockType *clock)
 {
-	(void)cpu;
+	stm32_device_core = &cpu->cores[0].core;
 	stm32_device_clock = &clock->clock;
 	system_reset_requested = FALSE;
 	clock->clock = 0U;
@@ -114,7 +115,7 @@ void device_raise_int(uint16 intno)
 
 int intc_raise_intr(uint32 intno)
 {
-	TargetCoreType *core = &virtual_cpu.cores[0].core;
+	TargetCoreType *core = stm32_device_core;
 
 	if (intno >= core->m.num_irq) {
 		return -1;
@@ -126,7 +127,7 @@ int intc_raise_intr(uint32 intno)
 
 std_bool intc_irq_active(uint32 intno)
 {
-	TargetCoreType *core = &virtual_cpu.cores[0].core;
+	TargetCoreType *core = stm32_device_core;
 
 	if (intno >= core->m.num_irq) {
 		return FALSE;

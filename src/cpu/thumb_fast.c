@@ -364,7 +364,7 @@ static Std_ReturnType fast_push_t1(TargetCoreType *core, uint16 insn)
 		return thumb_executor16(insn)(core, insn);
 	}
 	address = ArmR(core, 13U) - size;
-	p = ((address & 3U) == 0U) ? memory_window_write_pointer(address, size) : NULL;
+	p = ((address & 3U) == 0U) ? memory_window_write_pointer(core, address, size) : NULL;
 	if (p == NULL) {
 		return thumb_executor16(insn)(core, insn);
 	}
@@ -392,7 +392,7 @@ static Std_ReturnType fast_pop_t1(TargetCoreType *core, uint16 insn)
 	if ((registers == 0U) || ((ARM_BIT(registers, 15U) != 0U) && thumb_in_it_not_last(core)) || !passed(core)) {
 		return thumb_executor16(insn)(core, insn);
 	}
-	p = ((address & 3U) == 0U) ? memory_window_pointer(address, size) : NULL;
+	p = ((address & 3U) == 0U) ? memory_window_pointer(core, address, size) : NULL;
 	if (p == NULL) {
 		return thumb_executor16(insn)(core, insn);
 	}

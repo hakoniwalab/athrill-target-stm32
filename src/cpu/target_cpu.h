@@ -2,6 +2,7 @@
 #define ATHRILL_STM32_TARGET_CPU_H
 
 #include "std_types.h"
+#include "athrill_idle_spin_halt.h"
 #include "arm_common/arm_m_types.h"
 
 #define ATHRILL_TARGET_ARCH "ARMv7-M"
@@ -27,6 +28,29 @@ typedef struct {
     uint32 fpscr;
 } CpuRegisterType;
 
+struct MpuAddressMap;
+struct ThumbDecoded;
+struct TargetCpuState;
+
+typedef struct {
+	uint32 start;
+	uint32 size;		/* 0: empty */
+	uint8 *data;
+	std_bool writable;	/* RAM; a ROM region is read only, as the bus has it */
+} MemoryWindowType;
+
+/* Host state persists across a guest reset. */
+typedef struct {
+	const AthrillIdleSpinHaltState *halt;
+	const struct MpuAddressMap *mpu;
+	struct ThumbDecoded *decode_cache;
+	MemoryWindowType memory_windows[2];
+	MemoryWindowType memory_code_window;
+	std_bool exec_fast;
+	std_bool fp_host_fast;
+	struct TargetCpuState *trace;
+} Stm32CoreContext;
+
 typedef struct TargetCoreTypeTag {
     CoreIdType core_id;
     CpuRegisterType reg;
@@ -49,6 +73,7 @@ typedef struct TargetCoreTypeTag {
     std_bool wfe;		/* halted by WFE (an event also wakes it) */
     OpDecodedCodeType *decoded_code;
     uint64 internal_cycle;
+	Stm32CoreContext context;
 } TargetCoreType;
 
 /* The NVIC of the board (lines, priority bits), from its Devicetree (cpu_config.c). */
@@ -67,7 +92,8 @@ Std_ReturnType thumb_execute(TargetCoreType *core);
  * instruction that returns an error. *executed: the instructions executed.
  */
 Std_ReturnType thumb_execute_run(TargetCoreType *core, uint64 max_clocks, uint64 *clock, uint64 *executed);
-void thumb_invalidate_code(AthrillAddrType address, uint32 size);
+void thumb_init_decode_cache(TargetCoreType *core);
+void thumb_invalidate_code(TargetCoreType *core, AthrillAddrType address, uint32 size);
 #if defined(ATHRILL_ENABLE_JIT) && defined(ATHRILL_STM32_JIT_DIFF_TEST)
 enum {
     THUMB_JIT_DIFF_MOV_I = 0, THUMB_JIT_DIFF_MOV_R,
@@ -118,18 +144,15 @@ void stm32_idle_spin_halt_init(void);
 const char *thumb_instruction_at(const TargetCoreType *core, uint32 address, uint32 *insn, uint32 *length);
 
 /*
- * ARM PC tracing (DEVICE_CONFIG_ARM_PC_TRACE_FILE/_COUNT/_SKIP): instructions
- * still to skip and PCs still to record.  Both are zero when tracing is off,
- * so the check per instruction stays inline.
+ * ARM PC tracing (DEVICE_CONFIG_ARM_PC_TRACE_FILE/_COUNT/_SKIP).
+ * The core points to the CPU's trace state only while tracing.
  */
-extern uint32 cpu_pc_trace_skip_remaining;
-extern uint32 cpu_pc_trace_remaining;
-void cpu_trace_pc_record(uint32 pc);
+void cpu_trace_pc_record(TargetCoreType *core, uint32 pc);
 
-static inline void cpu_trace_pc(uint32 pc)
+static inline void cpu_trace_pc(TargetCoreType *core, uint32 pc)
 {
-	if (cpu_pc_trace_skip_remaining != 0U || cpu_pc_trace_remaining != 0U) {
-		cpu_trace_pc_record(pc);
+	if (core->context.trace != NULL) {
+		cpu_trace_pc_record(core, pc);
 	}
 }
 

@@ -199,11 +199,11 @@ sint32 stm32_host_irq_resolve(void *context, const AthrillDeviceSpecifier *spec,
 		return -1;
 	}
 	line->value = spec->cells[0];
-	return line->value < virtual_cpu.cores[0].core.m.num_irq ? 0 : -1;
+	return line->value < stm32_device_core->m.num_irq ? 0 : -1;
 }
 sint32 stm32_host_irq_set(void *context, AthrillDeviceIrqLine line, std_bool asserted)
 {
-	TargetCoreType *core = &virtual_cpu.cores[0].core;
+	TargetCoreType *core = stm32_device_core;
 	(void)context;
 	if (line.value >= core->m.num_irq) {
 		return -1;

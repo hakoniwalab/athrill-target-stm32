@@ -1,7 +1,9 @@
 /* Differential test of the STM32 Thumb JIT against thumb_execute_run(). */
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include "target_cpu.h"
 #include "memory_window.h"
 #include "arm_common/arm_m_exception.h"
@@ -14,13 +16,10 @@
 #define RAM_SIZE 0x1000U
 #define DEVICE_ADDR 0x40000000U
 
-MemoryWindowType memory_windows[2];
-MemoryWindowType memory_code_window;
-std_bool stm32_exec_fast = TRUE;
-std_bool stm32_fp_host_fast = TRUE;
 std_bool stm32_device_accessed;
-uint32 cpu_pc_trace_skip_remaining;
-uint32 cpu_pc_trace_remaining;
+static const AthrillIdleSpinHaltState halt;
+/* Both runs use the same ROM; the interpreter warms the cache for the JIT. */
+static TargetCoreType cache_owner;
 
 static uint8 rom[ROM_SIZE];
 static uint8 ram_a[RAM_SIZE];
@@ -42,9 +41,10 @@ static std_bool holds(uint32 base, uint32 size, uint32 address, uint32 width)
 	return ((address - base) < size) && ((size - (address - base)) >= width);
 }
 
-uint8 *memory_window_lookup(uint32 address, uint32 size)
+uint8 *memory_window_lookup(TargetCoreType *core, uint32 address, uint32 size)
 {
 	MemoryWindowType found;
+	MemoryWindowType *memory_windows = core->context.memory_windows;
 
 	if (holds(RAM_BASE, RAM_SIZE, address, size)) {
 		found.start = RAM_BASE;
@@ -64,8 +64,9 @@ uint8 *memory_window_lookup(uint32 address, uint32 size)
 	return &found.data[address - found.start];
 }
 
-std_bool memory_window_region(uint32 address, MemoryWindowType *region)
+std_bool memory_window_region(const TargetCoreType *core, uint32 address, MemoryWindowType *region)
 {
+	(void)core;
 	if (holds(RAM_BASE, RAM_SIZE, address, 1U)) {
 		region->start = RAM_BASE;
 		region->size = RAM_SIZE;
@@ -83,8 +84,9 @@ std_bool memory_window_region(uint32 address, MemoryWindowType *region)
 	return FALSE;
 }
 
-uint32 memory_window_regions(MemoryWindowType *regions, uint32 max)
+uint32 memory_window_regions(const TargetCoreType *core, MemoryWindowType *regions, uint32 max)
 {
+	(void)core;
 	uint32 n = 0U;
 
 	if (n < max) {
@@ -104,15 +106,17 @@ uint32 memory_window_regions(MemoryWindowType *regions, uint32 max)
 	return n;
 }
 
-uint8 *memory_window_code_lookup(uint32 address, uint32 size)
+uint8 *memory_window_code_lookup(TargetCoreType *core, uint32 address, uint32 size)
 {
+	MemoryWindowType *window = &core->context.memory_code_window;
+
 	if (!holds(ROM_BASE, ROM_SIZE, address, size)) {
 		return NULL;
 	}
-	memory_code_window.start = ROM_BASE;
-	memory_code_window.size = ROM_SIZE;
-	memory_code_window.data = rom;
-	memory_code_window.writable = FALSE;
+	window->start = ROM_BASE;
+	window->size = ROM_SIZE;
+	window->data = rom;
+	window->writable = FALSE;
 	return &rom[address - ROM_BASE];
 }
 
@@ -120,9 +124,13 @@ static const uint64 *device_clock;	/* the run's clock, for the clock device at D
 
 static Std_ReturnType memory_read(AthrillAddrType address, void *data, uint32 size)
 {
-	uint8 *p = memory_window_lookup((uint32)address, size);
-
-	if (p == NULL) {
+	if (holds(RAM_BASE, RAM_SIZE, (uint32)address, size)) {
+		memcpy(data, &active_ram[address - RAM_BASE], size);
+	}
+	else if (holds(ROM_BASE, ROM_SIZE, (uint32)address, size)) {
+		memcpy(data, &rom[address - ROM_BASE], size);
+	}
+	else {
 		if ((address == DEVICE_ADDR) && (size == 4U)) {
 			memcpy(data, &device_value, 4U);
 			return STD_E_OK;
@@ -136,7 +144,6 @@ static Std_ReturnType memory_read(AthrillAddrType address, void *data, uint32 si
 		}
 		return STD_E_SEGV;
 	}
-	memcpy(data, p, size);
 	return STD_E_OK;
 }
 
@@ -171,10 +178,7 @@ Std_ReturnType cpuemu_get_devcfg_value(const char *key, uint32 *value)
 int athrill_host_function_find(AthrillAddrType address) { (void)address; return -1; }
 std_bool athrill_host_function_invoke(CoreIdType id, int function_id) { (void)id; (void)function_id; return FALSE; }
 AthrillAddrType athrill_idle_spin_halt_idle_pc(void) { return 0U; }
-std_bool athrill_idle_spin_halt_idle_ready(CoreIdType id) { (void)id; return FALSE; }
-void athrill_idle_spin_halt_after_execute(CoreIdType id, AthrillAddrType pc) { (void)id; (void)pc; }
-std_bool athrill_idle_spin_halt_spin_enabled(void) { return FALSE; }
-void cpu_trace_pc_record(uint32 pc) { (void)pc; }
+void cpu_trace_pc_record(TargetCoreType *core, uint32 pc) { (void)core; (void)pc; }
 
 static void put16(uint32 address, uint16 value)
 {
@@ -215,17 +219,15 @@ static void put_b(uint32 pc, uint32 target)
 	put16(pc, (uint16)(0xE000U | (imm & 0x7FFU)));
 }
 
-static void reset_windows(void)
-{
-	memset(memory_windows, 0, sizeof(memory_windows));
-	memset(&memory_code_window, 0, sizeof(memory_code_window));
-}
-
 static void init_core(TargetCoreType *core, uint32 pc)
 {
 	uint32 i;
 
 	memset(core, 0, sizeof(*core));
+	core->context.halt = &halt;
+	core->context.decode_cache = cache_owner.context.decode_cache;
+	core->context.exec_fast = TRUE;
+	core->context.fp_host_fast = TRUE;
 	ArmMReset(&core->m, 32U, 4U, TRUE);
 	core->reg.pc = pc;
 	core->reg.next_pc = pc;
@@ -245,7 +247,7 @@ static int same_result(const char *name, Std_ReturnType ea, Std_ReturnType eb,
 {
 	checks++;
 	if ((ea == eb) && (ca == cb) && (xa == xb) && (dva == dvb) && (dwa == dwb)
-		&& (memcmp(a, b, sizeof(*a)) == 0) && (memcmp(ram_a, ram_b, RAM_SIZE) == 0)) {
+		&& (memcmp(a, b, offsetof(TargetCoreType, context)) == 0) && (memcmp(ram_a, ram_b, RAM_SIZE) == 0)) {
 		return 1;
 	}
 	failures++;
@@ -272,10 +274,9 @@ static ThumbJitDiffStats run_pair(const char *name, const TargetCoreType *initia
 	memcpy(ram_a, ram_seed, RAM_SIZE);
 	memcpy(ram_b, ram_seed, RAM_SIZE);
 	thumb_jit_diff_reset();
-	thumb_invalidate_code(ROM_BASE, ROM_SIZE);
+	thumb_invalidate_code(&cache_owner, ROM_BASE, ROM_SIZE);
 	thumb_jit_diff_set_enabled(FALSE);
 	active_ram = ram_a;
-	reset_windows();
 	stm32_device_accessed = FALSE;
 	device_value = 0x13579BDFU;
 	device_writes = 0U;
@@ -285,7 +286,6 @@ static ThumbJitDiffStats run_pair(const char *name, const TargetCoreType *initia
 	dwa = device_writes;
 	thumb_jit_diff_set_enabled(TRUE);
 	active_ram = ram_b;
-	reset_windows();
 	stm32_device_accessed = FALSE;
 	device_value = 0x13579BDFU;
 	device_writes = 0U;
@@ -1104,7 +1104,7 @@ static void persistent_begin(PersistentPair *pair, const TargetCoreType *initial
 	memcpy(ram_a, ram_seed, RAM_SIZE);
 	memcpy(ram_b, ram_seed, RAM_SIZE);
 	thumb_jit_diff_reset();
-	thumb_invalidate_code(ROM_BASE, ROM_SIZE);
+	thumb_invalidate_code(&cache_owner, ROM_BASE, ROM_SIZE);
 }
 
 static void persistent_call(PersistentPair *pair, const char *name, uint64 budget)
@@ -1113,12 +1113,12 @@ static void persistent_call(PersistentPair *pair, const char *name, uint64 budge
 	uint64 xa = 0U, xb = 0U;
 
 	thumb_jit_diff_set_enabled(FALSE);
-	active_ram = ram_a; reset_windows(); stm32_device_accessed = FALSE;
+	active_ram = ram_a; stm32_device_accessed = FALSE;
 	device_value = 0x13579BDFU; device_writes = 0U;
 	device_clock = &pair->ca;
 	ea = thumb_execute_run(&pair->a, budget, &pair->ca, &xa);
 	thumb_jit_diff_set_enabled(TRUE);
-	active_ram = ram_b; reset_windows(); stm32_device_accessed = FALSE;
+	active_ram = ram_b; stm32_device_accessed = FALSE;
 	device_value = 0x13579BDFU; device_writes = 0U;
 	device_clock = &pair->cb;
 	eb = thumb_execute_run(&pair->b, budget, &pair->cb, &xb);
@@ -1480,7 +1480,7 @@ static void test_code_invalidation(void)
 	}
 
 	put16(base, mov_i(0U, 2U));
-	thumb_invalidate_code(base, 2U);
+	thumb_invalidate_code(&cache_owner, base, 2U);
 	thumb_jit_diff_get_stats(&invalidated);
 	if (invalidated.chain_links != 0U) {
 		printf("FAIL code invalidation kept %u chain links\n", invalidated.chain_links);
@@ -1602,6 +1602,7 @@ static void test_random(void)
 
 int main(void)
 {
+	thumb_init_decode_cache(&cache_owner);
 	memset(rom, 0, sizeof(rom));
 	memset(ram_seed, 0xA5, sizeof(ram_seed));
 	put32(ROM_BASE + 3U * 4U, CODE_BASE + 0x201U);
@@ -1628,5 +1629,6 @@ int main(void)
 	printf("memory cases: %llu native=%llu called=%llu\n", (unsigned long long)memory_cases,
 		(unsigned long long)memory_native_cases, (unsigned long long)memory_called_cases);
 	printf("stm32-jit-diff: %llu comparisons, %d failures\n", (unsigned long long)checks, failures);
+	free(cache_owner.context.decode_cache);
 	return failures == 0 ? 0 : 1;
 }
