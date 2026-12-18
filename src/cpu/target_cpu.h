@@ -33,6 +33,7 @@ struct ThumbDecoded;
 struct TargetCpuState;
 struct HostFunctionState;
 struct TargetDeviceState;
+struct ThumbJitState;
 
 typedef struct {
 	uint32 start;
@@ -50,12 +51,12 @@ typedef struct {
 	MemoryWindowType memory_code_window;
 	std_bool exec_fast;
 	std_bool fp_host_fast;
-#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
-	std_bool disable_jit;
-#endif
 	struct TargetCpuState *trace;
 	struct HostFunctionState *host_functions;
 	struct TargetDeviceState *device;
+#if defined(ATHRILL_ENABLE_JIT) && defined(ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE)
+	struct ThumbJitState *jit;
+#endif
 } Stm32CoreContext;
 
 typedef struct TargetCoreTypeTag {

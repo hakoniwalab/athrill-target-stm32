@@ -224,6 +224,9 @@ static void print_final_state(void)
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
 void target_machine_finish(void)
 {
+#ifdef ATHRILL_ENABLE_JIT
+	thumb_jit_finish(&virtual_cpu.cores[0].core);
+#endif
 	print_final_state_to(athrill_machine_diagnostics(athrill_current_thread_machine()), FALSE);
 }
 
@@ -232,6 +235,9 @@ void target_machine_destroy(void)
 	CpuType *cpu = &virtual_cpu;
 	close_pc_trace();
 	for (CoreIdType i = 0; i < cpu->core_id_num; i++) {
+#ifdef ATHRILL_ENABLE_JIT
+		thumb_jit_destroy(&cpu->cores[i].core);
+#endif
 		free(cpu->cores[i].core.context.decode_cache);
 	}
 }
@@ -308,8 +314,8 @@ void cpu_init(void)
 		core->context.mpu = mpu;
 		core->context.device = &state->device;
 		core->context.fp_host_fast = fp_host_fast;
-#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
-		core->context.disable_jit = !process;
+#if defined(ATHRILL_ENABLE_JIT) && defined(ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE)
+		thumb_jit_init(core, process, athrill_machine_diagnostics(athrill_current_thread_machine()));
 #endif
 		core->context.exec_fast = exec_fast;
 		core->context.trace = (state->pc_trace != NULL) ? state : NULL;

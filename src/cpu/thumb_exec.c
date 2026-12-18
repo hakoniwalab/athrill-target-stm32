@@ -14,6 +14,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32) && defined(ATHRILL_ENABLE_JIT)
+#include <malloc.h>
+#endif
 
 #if defined(_MSC_VER)
 /* MSVC has no __builtin_popcount; count the bits of a register list portably. */
@@ -227,7 +230,7 @@ COLD_PATH static const ThumbDecodedType *decode_into(TargetCoreType *core, Thumb
 }
 
 #ifdef ATHRILL_ENABLE_JIT
-static void thumb_jit_code_changed(void);
+static void thumb_jit_code_changed(TargetCoreType *core);
 #endif
 static uint64 thumb_branch_to_self_rest(TargetCoreType *core, uint32 pc, uint64 rest, uint64 *clock);
 
@@ -241,12 +244,7 @@ void thumb_invalidate_code(TargetCoreType *core, AthrillAddrType address, uint32
 		return;
 	}
 #ifdef ATHRILL_ENABLE_JIT
-	#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
-	if (!core->context.disable_jit)
-#endif
-	{
-		thumb_jit_code_changed();
-	}
+	thumb_jit_code_changed(core);
 #endif
 	first = (address >= 2U) ? ((uint64)address - 2U) : 0U;
 	first &= ~1ULL;
@@ -523,21 +521,50 @@ typedef struct {
 	uint32 ft;
 } ThumbJitCtx;
 
-static int thumb_jit_mode = -1;	/* -1: not read yet, 0: off, 1: on */
-static AthrillJitCache *thumb_jit_cache;
-static uint64 *thumb_jit_clock;
-static uint32 thumb_jit_epoch = 1U;
-static AthrillJitChainSlot *thumb_jit_pending_slot;
-static std_bool thumb_jit_pending_indirect;
-static ThumbJitCtx thumb_jit_ctx;
-static uint64 thumb_jit_runs;
-static uint64 thumb_jit_insns;
-static uint64 thumb_jit_translated;
-static uint64 thumb_jit_failures;
-static uint64 thumb_jit_flushes;	/* the cache's flushes seen (each one ends an epoch) */
+typedef struct {
+	std_bool known;
+	uint32 start;
+	uint32 size;
+	uint8 *data;
+} ThumbJitRegion;
+
+/* the plain RAM regions, the stack's first; an access tries them in this order */
+#define THUMB_JIT_MAX_RAMS 8U
+typedef struct ThumbJitState {
+	int mode;	/* -1: not read yet, 0: off, 1: on */
+	AthrillJitState *engine;
+	AthrillJitCache *cache;
+	uint64 *clock;
+	uint32 epoch;
+	AthrillJitChainSlot *pending_slot;
+	std_bool pending_indirect;
+	ThumbJitCtx ctx;
+	uint64 runs;
+	uint64 insns;
+	uint64 translated;
+	uint64 failures;
+	uint64 flushes;	/* the cache's flushes seen (each one ends an epoch) */
+	ThumbJitRegion rams[THUMB_JIT_MAX_RAMS];
+	uint32 ram_count;
+	const ThumbJitRegion *cur;	/* the RAM region the access being emitted is for */
+	ThumbJitRegion rom;
+	FILE *diagnostics;
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
-static ThumbJitDiffStats thumb_jit_diff_stats;
+	ThumbJitDiffStats diff_stats;
 #endif
+} ThumbJitState;
+
+static ThumbJitState process_jit = { .mode = -1, .epoch = 1U };
+
+static inline ThumbJitState *thumb_jit_state(const TargetCoreType *core)
+{
+#if defined(ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE) && !defined(ATHRILL_STM32_JIT_DIFF_TEST)
+	return core->context.jit;
+#else
+	(void)core;
+	return &process_jit;
+#endif
+}
 
 #define TJ_CORE(field, width) athrill_jit_core((uint32)offsetof(TargetCoreType, field), width)
 #define TJ_CTX(field, width) athrill_jit_ctx((uint32)offsetof(ThumbJitCtx, field), width)
@@ -545,72 +572,160 @@ static ThumbJitDiffStats thumb_jit_diff_stats;
 #define TJ_T1 athrill_jit_temp(1U, 8)
 
 
-static void thumb_jit_report(void)
+static void thumb_jit_report(ThumbJitState *jit)
 {
 	AthrillJitCacheStats st;
 
-	athrill_jit_cache_get_stats(thumb_jit_cache, &st);
-	fprintf(stderr, "INFO: JIT block runs from C=%" PRIu64 " insns=%" PRIu64 " translated=%" PRIu64
-		" failed=%" PRIu64 " held=%u code=%" PRIu64 " bytes links=%u\n", thumb_jit_runs, thumb_jit_insns,
-		thumb_jit_translated, thumb_jit_failures, st.blocks, st.code_bytes, athrill_jit_chain_links());
+	athrill_jit_cache_get_stats(jit->cache, &st);
+	fprintf(jit->diagnostics, "INFO: JIT block runs from C=%" PRIu64 " insns=%" PRIu64 " translated=%" PRIu64
+		" failed=%" PRIu64 " held=%u code=%" PRIu64 " bytes links=%u\n", jit->runs, jit->insns,
+		jit->translated, jit->failures, st.blocks, st.code_bytes, athrill_jit_state_links(jit->engine));
 }
 
-static std_bool thumb_jit_enabled(void)
+static void thumb_jit_process_report(void)
+{
+	thumb_jit_report(&process_jit);
+}
+
+#if defined(ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE)
+void thumb_jit_init(TargetCoreType *core, std_bool process, FILE *diagnostics)
+{
+	if (core->context.jit != NULL) {
+		if (!process) {
+			/* The image may have been reloaded while the machine was stopped. */
+			ThumbJitState *jit = core->context.jit;
+			thumb_jit_code_changed(core);
+			if (jit->cache != NULL) {
+				athrill_jit_cache_flush(jit->cache);
+			}
+			jit->clock = NULL;
+			memset(&jit->rom, 0, sizeof(jit->rom));
+			if (core->context.decode_cache != NULL) {
+				memset(core->context.decode_cache, 0xFF, DECODE_CACHE_SIZE * sizeof(ThumbDecodedType));
+			}
+		}
+		return;
+	}
+	if (process) {
+		core->context.jit = &process_jit;
+		return;
+	}
+	ThumbJitState *jit;
+#ifdef _WIN32
+	jit = (ThumbJitState *)_aligned_malloc((sizeof(*jit) + 127U) & ~(size_t)127U, 128U);
+#else
+	void *storage = NULL;
+	if (posix_memalign(&storage, 128U, (sizeof(*jit) + 127U) & ~(size_t)127U) != 0) {
+		return;
+	}
+	jit = (ThumbJitState *)storage;
+#endif
+	if (jit != NULL) {
+		memset(jit, 0, sizeof(*jit));
+		jit->mode = -1;
+		jit->epoch = 1U;
+		jit->diagnostics = diagnostics;
+	}
+	core->context.jit = jit;
+}
+
+void thumb_jit_finish(const TargetCoreType *core)
+{
+	ThumbJitState *jit = thumb_jit_state(core);
+
+	if ((jit != NULL) && (jit->mode == 1)) {
+		thumb_jit_report(jit);
+	}
+}
+
+void thumb_jit_destroy(TargetCoreType *core)
+{
+	ThumbJitState *jit = thumb_jit_state(core);
+
+	if ((jit != NULL) && (jit != &process_jit)) {
+		athrill_jit_cache_destroy(jit->cache);
+		athrill_jit_state_destroy(jit->engine);
+#ifdef _WIN32
+		_aligned_free(jit);
+#else
+		free(jit);
+#endif
+		core->context.jit = NULL;
+	}
+}
+#endif
+
+/* Keep the configuration lookup's stack frame on the first-use path. */
+COLD_PATH static int thumb_jit_read_mode(ThumbJitState *jit)
 {
 	uint32 value = 0U;
 
-	if (thumb_jit_mode >= 0) {
-		return thumb_jit_mode == 1;
-	}
-	thumb_jit_mode = 0;
+	jit->mode = 0;
 	if ((cpuemu_get_devcfg_value("DEVICE_CONFIG_STM32_JIT", &value) == STD_E_OK) && (value == 1U)) {
-		thumb_jit_cache = athrill_jit_cache_create(65536U);
-		if (thumb_jit_cache != NULL) {
-			thumb_jit_mode = 1;
-			fprintf(stderr, "INFO: STM32 JIT on (experiment)\n");
-			(void)atexit(thumb_jit_report);
+		if (jit == &process_jit) {
+			jit->engine = athrill_jit_process_state();
+			jit->diagnostics = stderr;
+		} else {
+			jit->engine = athrill_jit_state_create();
+		}
+		if (jit->engine != NULL) {
+			jit->cache = athrill_jit_cache_create(65536U);
+		}
+		if (jit->cache != NULL) {
+			jit->mode = 1;
+			fprintf(jit->diagnostics, "INFO: STM32 JIT on (experiment)\n");
+			if (jit == &process_jit) {
+				(void)atexit(thumb_jit_process_report);
+			}
 		}
 	}
-	return thumb_jit_mode == 1;
+	return jit->mode;
 }
 
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
 void thumb_jit_diff_reset(void)
 {
-	athrill_jit_chain_unlink_all();
-	athrill_jit_cache_destroy(thumb_jit_cache);
-	thumb_jit_cache = NULL;
-	thumb_jit_mode = 0;
-	thumb_jit_clock = NULL;
-	thumb_jit_pending_slot = NULL;
-	thumb_jit_pending_indirect = FALSE;
-	thumb_jit_epoch++;
-	thumb_jit_runs = 0U;
-	thumb_jit_insns = 0U;
-	thumb_jit_translated = 0U;
-	thumb_jit_flushes = 0U;
-	memset(&thumb_jit_diff_stats, 0, sizeof(thumb_jit_diff_stats));
+	ThumbJitState *jit = &process_jit;
+	jit->engine = athrill_jit_process_state();
+	jit->diagnostics = stderr;
+	athrill_jit_state_unlink_all(jit->engine);
+	athrill_jit_cache_destroy(jit->cache);
+	jit->cache = NULL;
+	jit->mode = 0;
+	jit->clock = NULL;
+	jit->pending_slot = NULL;
+	jit->pending_indirect = FALSE;
+	jit->epoch++;
+	jit->runs = 0U;
+	jit->insns = 0U;
+	jit->translated = 0U;
+	jit->flushes = 0U;
+	memset(&jit->diff_stats, 0, sizeof(jit->diff_stats));
 }
 
 void thumb_jit_diff_set_enabled(std_bool enabled)
 {
-	if (enabled && (thumb_jit_cache == NULL)) {
-		thumb_jit_cache = athrill_jit_cache_create(256U);
+	ThumbJitState *jit = &process_jit;
+	jit->engine = athrill_jit_process_state();
+	jit->diagnostics = stderr;
+	if (enabled && (jit->cache == NULL)) {
+		jit->cache = athrill_jit_cache_create(256U);
 	}
-	thumb_jit_mode = (enabled && (thumb_jit_cache != NULL)) ? 1 : 0;
+	jit->mode = (enabled && (jit->cache != NULL)) ? 1 : 0;
 }
 
 void thumb_jit_diff_get_stats(ThumbJitDiffStats *stats)
 {
+	ThumbJitState *jit = &process_jit;
 	AthrillJitCacheStats cache_stats;
 
-	*stats = thumb_jit_diff_stats;
-	stats->runs = thumb_jit_runs;
-	stats->insns = thumb_jit_insns;
-	stats->translated = thumb_jit_translated;
-	stats->chain_links = athrill_jit_chain_links();
-	if (thumb_jit_cache != NULL) {
-		athrill_jit_cache_get_stats(thumb_jit_cache, &cache_stats);
+	*stats = jit->diff_stats;
+	stats->runs = jit->runs;
+	stats->insns = jit->insns;
+	stats->translated = jit->translated;
+	stats->chain_links = athrill_jit_state_links(athrill_jit_process_state());
+	if (jit->cache != NULL) {
+		athrill_jit_cache_get_stats(jit->cache, &cache_stats);
 		stats->cache_inserts = cache_stats.inserts;
 		stats->cache_flushes = cache_stats.flushes;
 		stats->cache_blocks = cache_stats.blocks;
@@ -622,18 +737,25 @@ static void thumb_jit_diff_count(AthrillJitBuilder *b, uint64 *counter)
 	athrill_jit_alu(b, ATHRILL_JIT_ADD, athrill_jit_abs(counter, 8),
 		athrill_jit_abs(counter, 8), athrill_jit_imm(1));
 }
-#define THUMB_JIT_DIFF_COUNT(b, n) thumb_jit_diff_count((b), &thumb_jit_diff_stats.native[(n)])
+#define THUMB_JIT_DIFF_COUNT(b, n) thumb_jit_diff_count((b), &jit->diff_stats.native[(n)])
 #else
-#define THUMB_JIT_DIFF_COUNT(b, n) ((void)0)
+#define THUMB_JIT_DIFF_COUNT(b, n) ((void)jit)
 #endif
 
 /* Code changed: no compiled block, link or table entry stays. */
-static void thumb_jit_code_changed(void)
+static void thumb_jit_code_changed(TargetCoreType *core)
 {
-	athrill_jit_chain_unlink_all();
-	thumb_jit_pending_slot = NULL;
-	thumb_jit_pending_indirect = FALSE;
-	thumb_jit_epoch++;
+	ThumbJitState *jit = thumb_jit_state(core);
+
+	if (jit == NULL) {
+		return;
+	}
+	if (jit->engine != NULL) {
+		athrill_jit_state_unlink_all(jit->engine);
+	}
+	jit->pending_slot = NULL;
+	jit->pending_indirect = FALSE;
+	jit->epoch++;
 }
 
 static std_bool thumb_jit_is_it(const ThumbDecodedType *e)
@@ -888,7 +1010,7 @@ static void thumb_jit_cond_branch(AthrillJitBuilder *b, uint32 cond, uint32 targ
  * ends after it (an unconditional branch, written as a chain exit to its
  * target). A conditional branch adds its taken exit to *taken.
  */
-static std_bool thumb_jit_native(TargetCoreType *core, AthrillJitBuilder *b, const ThumbDecodedType *e, std_bool *ends,
+static std_bool thumb_jit_native(ThumbJitState *jit, TargetCoreType *core, AthrillJitBuilder *b, const ThumbDecodedType *e, std_bool *ends,
 				 ThumbJitTaken *taken, uint32 *taken_count)
 {
 	uint32 pc = e->pc;
@@ -1349,20 +1471,20 @@ static std_bool thumb_jit_is_unconditional_branch(const ThumbDecodedType *e)
  * A called instruction: its executor with its encoding, then what its kind
  * needs (complete(), a taken branch, the checks before the next one).
  */
-static void thumb_jit_emit_call(AthrillJitBuilder *b, const TargetCoreType *core, const ThumbDecodedType *e, uint32 kind,
+static void thumb_jit_emit_call(ThumbJitState *jit, AthrillJitBuilder *b, const TargetCoreType *core, const ThumbDecodedType *e, uint32 kind,
 				AthrillJitLabel *complete_exit, AthrillJitLabel *taken, sint32 it_after)
 {
 	uint32 next = e->pc + e->length;
 
 	if (kind != THUMB_JIT_PURE) {
 		/* the clock the instruction may read (a device): its own included */
-		athrill_jit_alu(b, ATHRILL_JIT_ADD, athrill_jit_abs(thumb_jit_clock, 8), TJ_CTX(clock_base, 8),
+		athrill_jit_alu(b, ATHRILL_JIT_ADD, athrill_jit_abs(jit->clock, 8), TJ_CTX(clock_base, 8),
 				athrill_jit_done());
 	}
 	athrill_jit_mov(b, TJ_CORE(reg.pc, 4), athrill_jit_imm((sint64)e->pc));
 	athrill_jit_mov(b, TJ_CORE(reg.next_pc, 4), athrill_jit_imm((sint64)next));
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
-	thumb_jit_diff_count(b, &thumb_jit_diff_stats.called);
+	thumb_jit_diff_count(b, &jit->diff_stats.called);
 #endif
 	if (e->length == 2U) {
 		athrill_jit_call_value(b, (AthrillJitCallValueFunc)(void *)e->exec16, e->insn);
@@ -1390,19 +1512,6 @@ static void thumb_jit_emit_call(AthrillJitBuilder *b, const TargetCoreType *core
  * else takes the C path: the instruction called, after the block's end
  * (ThumbJitSlow), back to resume.
  */
-typedef struct {
-	std_bool known;
-	uint32 start;
-	uint32 size;
-	uint8 *data;
-} ThumbJitRegion;
-
-/* the plain RAM regions, the stack's first; an access tries them in this order */
-#define THUMB_JIT_MAX_RAMS 8U
-static ThumbJitRegion thumb_jit_rams[THUMB_JIT_MAX_RAMS];
-static uint32 thumb_jit_ram_count;
-static const ThumbJitRegion *thumb_jit_cur;	/* the RAM region the access being emitted is for */
-static ThumbJitRegion thumb_jit_rom;
 
 typedef struct {
 	AthrillJitLabel *start;
@@ -1424,8 +1533,8 @@ static void thumb_jit_find_region(const TargetCoreType *core, ThumbJitRegion *r,
 	r->known = TRUE;
 }
 
-/* thumb_jit_rams: every writable plain memory region of at least a word, the one holding sp first */
-static void thumb_jit_find_rams(const TargetCoreType *core, uint32 sp)
+/* Every writable plain memory region of at least a word, the one holding sp first. */
+static void thumb_jit_find_rams(ThumbJitState *jit, const TargetCoreType *core, uint32 sp)
 {
 	MemoryWindowType all[32];
 	ThumbJitRegion stack;
@@ -1434,22 +1543,22 @@ static void thumb_jit_find_rams(const TargetCoreType *core, uint32 sp)
 
 	memset(&stack, 0, sizeof(stack));
 	thumb_jit_find_region(core, &stack, sp, TRUE);
-	thumb_jit_ram_count = 0U;
+	jit->ram_count = 0U;
 	if (stack.known) {
-		thumb_jit_rams[thumb_jit_ram_count++] = stack;
+		jit->rams[jit->ram_count++] = stack;
 	}
-	for (i = 0U; (i < n) && (thumb_jit_ram_count < THUMB_JIT_MAX_RAMS); i++) {
+	for (i = 0U; (i < n) && (jit->ram_count < THUMB_JIT_MAX_RAMS); i++) {
 		if (!all[i].writable || (all[i].size < 4U) || (stack.known && (all[i].start == stack.start))) {
 			continue;
 		}
-		thumb_jit_rams[thumb_jit_ram_count].known = TRUE;
-		thumb_jit_rams[thumb_jit_ram_count].start = all[i].start;
-		thumb_jit_rams[thumb_jit_ram_count].size = all[i].size;
-		thumb_jit_rams[thumb_jit_ram_count].data = all[i].data;
-		thumb_jit_ram_count++;
+		jit->rams[jit->ram_count].known = TRUE;
+		jit->rams[jit->ram_count].start = all[i].start;
+		jit->rams[jit->ram_count].size = all[i].size;
+		jit->rams[jit->ram_count].data = all[i].data;
+		jit->ram_count++;
 	}
-	for (i = 0U; i < thumb_jit_ram_count; i++) {
-		fprintf(stderr, "INFO: JIT native RAM %u: 0x%08x size 0x%x\n", i, thumb_jit_rams[i].start, thumb_jit_rams[i].size);
+	for (i = 0U; i < jit->ram_count; i++) {
+		fprintf(jit->diagnostics, "INFO: JIT native RAM %u: 0x%08x size 0x%x\n", i, jit->rams[i].start, jit->rams[i].size);
 	}
 }
 
@@ -1475,8 +1584,8 @@ static sint64 thumb_jit_bias(const ThumbJitRegion *r, uint32 offset)
 
 /*
  * One native access per RAM region:
- *   for (thumb_jit_ram_begin(b, &t, size, miss, done); thumb_jit_ram_guard(b, &t); thumb_jit_ram_end(b, &t)) {
- *       the access of [T0, T0 + size) in thumb_jit_cur
+ *   for (thumb_jit_ram_begin(b, &t, size, miss, done); thumb_jit_ram_guard(jit, b, &t); thumb_jit_ram_end(b, &t)) {
+ *       the access of [T0, T0 + size) in jit->cur
  *   }
  * Each region's copy runs when [T0, T0 + size) lies in that region and jumps to done after the access; when no
  * region holds it, miss. The caller places done (after its miss path, if that falls through to done).
@@ -1500,17 +1609,17 @@ static void thumb_jit_ram_begin(AthrillJitBuilder *b, ThumbJitRamTry *t, uint32 
 	t->next = NULL;
 }
 
-static std_bool thumb_jit_ram_guard(AthrillJitBuilder *b, ThumbJitRamTry *t)
+static std_bool thumb_jit_ram_guard(ThumbJitState *jit, AthrillJitBuilder *b, ThumbJitRamTry *t)
 {
-	if (t->index >= thumb_jit_ram_count) {
-		if (thumb_jit_ram_count == 0U) {
+	if (t->index >= jit->ram_count) {
+		if (jit->ram_count == 0U) {
 			athrill_jit_jump(b, t->miss);
 		}
 		return FALSE;
 	}
-	thumb_jit_cur = &thumb_jit_rams[t->index];
-	t->next = ((t->index + 1U) < thumb_jit_ram_count) ? athrill_jit_label_new(b) : t->miss;
-	thumb_jit_guard(b, thumb_jit_cur, t->size, t->next);
+	jit->cur = &jit->rams[t->index];
+	t->next = ((t->index + 1U) < jit->ram_count) ? athrill_jit_label_new(b) : t->miss;
+	thumb_jit_guard(b, jit->cur, t->size, t->next);
 	return TRUE;
 }
 
@@ -1525,35 +1634,35 @@ static void thumb_jit_ram_end(AthrillJitBuilder *b, ThumbJitRamTry *t)
 
 
 /* R[t] = MemU[T0, size] (zero-extended) from RAM or ROM; else slow */
-static void thumb_jit_load(AthrillJitBuilder *b, uint32 t, uint32 size, AthrillJitLabel *slow)
+static void thumb_jit_load(ThumbJitState *jit, AthrillJitBuilder *b, uint32 t, uint32 size, AthrillJitLabel *slow)
 {
 	AthrillJitLabel *not_ram = athrill_jit_label_new(b);
 	AthrillJitLabel *done = athrill_jit_label_new(b);
 	ThumbJitRamTry r;
 
-	for (thumb_jit_ram_begin(b, &r, size, not_ram, done); thumb_jit_ram_guard(b, &r); thumb_jit_ram_end(b, &r)) {
-		athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 0U)), (uint8)size, FALSE);
+	for (thumb_jit_ram_begin(b, &r, size, not_ram, done); thumb_jit_ram_guard(jit, b, &r); thumb_jit_ram_end(b, &r)) {
+		athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 0U)), (uint8)size, FALSE);
 		athrill_jit_mov(b, TJ_R(t), TJ_T1);
 	}
 	athrill_jit_label_place(b, not_ram);
-	if (!thumb_jit_rom.known) {
+	if (!jit->rom.known) {
 		athrill_jit_jump(b, slow);
 	} else {
-		thumb_jit_guard(b, &thumb_jit_rom, size, slow);
-		athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(&thumb_jit_rom, 0U)), (uint8)size, FALSE);
+		thumb_jit_guard(b, &jit->rom, size, slow);
+		athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(&jit->rom, 0U)), (uint8)size, FALSE);
 		athrill_jit_mov(b, TJ_R(t), TJ_T1);
 	}
 	athrill_jit_label_place(b, done);
 }
 
 /* MemU[T0, size] = R[t] in RAM; else slow */
-static void thumb_jit_store(AthrillJitBuilder *b, uint32 t, uint32 size, AthrillJitLabel *slow)
+static void thumb_jit_store(ThumbJitState *jit, AthrillJitBuilder *b, uint32 t, uint32 size, AthrillJitLabel *slow)
 {
 	AthrillJitLabel *done = athrill_jit_label_new(b);
 	ThumbJitRamTry r;
 
-	for (thumb_jit_ram_begin(b, &r, size, slow, done); thumb_jit_ram_guard(b, &r); thumb_jit_ram_end(b, &r)) {
-		athrill_jit_store_host(b, TJ_R(t), TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 0U)), (uint8)size);
+	for (thumb_jit_ram_begin(b, &r, size, slow, done); thumb_jit_ram_guard(jit, b, &r); thumb_jit_ram_end(b, &r)) {
+		athrill_jit_store_host(b, TJ_R(t), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 0U)), (uint8)size);
 	}
 	athrill_jit_label_place(b, done);
 }
@@ -1587,7 +1696,7 @@ static void thumb_jit_fp_ready(AthrillJitBuilder *b, AthrillJitLabel *slow)
 #define TJ_SREG(vd, dbit) (((vd) << 1) | (dbit))	/* S register number Vd:D (thumb_sreg()) */
 
 /* registers of a list, ascending, at T0 + 4k in RAM: load (R[i] = ...) or store */
-static void thumb_jit_transfer_list(AthrillJitBuilder *b, uint32 registers, std_bool load)
+static void thumb_jit_transfer_list(ThumbJitState *jit, AthrillJitBuilder *b, uint32 registers, std_bool load)
 {
 	uint32 i;
 	uint32 k = 0U;
@@ -1597,10 +1706,10 @@ static void thumb_jit_transfer_list(AthrillJitBuilder *b, uint32 registers, std_
 			continue;
 		}
 		if (load) {
-			athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 4U * k)), 4U, FALSE);
+			athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * k)), 4U, FALSE);
 			athrill_jit_mov(b, TJ_R(i), TJ_T1);
 		} else {
-			athrill_jit_store_host(b, TJ_R(i), TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 4U * k)), 4U);
+			athrill_jit_store_host(b, TJ_R(i), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * k)), 4U);
 		}
 		k++;
 	}
@@ -1612,7 +1721,7 @@ static void thumb_jit_transfer_list(AthrillJitBuilder *b, uint32 registers, std_
  * STR.W (imm12), LDRD/STRD (offset), LDM.W (no PC), STMDB, VLDR/VSTR and
  * VLDM/VSTM (single precision), VLDR literal from ROM as a constant.
  */
-static std_bool thumb_jit_native_memory32(TargetCoreType *core, AthrillJitBuilder *b, const ThumbDecodedType *e, ThumbJitSlow *slow)
+static std_bool thumb_jit_native_memory32(ThumbJitState *jit, TargetCoreType *core, AthrillJitBuilder *b, const ThumbDecodedType *e, ThumbJitSlow *slow)
 {
 	uint32 insn = e->insn;
 	T32Decode32Id id = t32_decode32(insn);
@@ -1749,15 +1858,15 @@ static std_bool thumb_jit_native_memory32(TargetCoreType *core, AthrillJitBuilde
 	switch (id) {
 	case T32_32_LDR_i_T3:
 		thumb_jit_address(b, n, imm);
-		thumb_jit_load(b, t, 4U, slow->start);
+		thumb_jit_load(jit, b, t, 4U, slow->start);
 		break;
 	case T32_32_LDRB_i_T2:
 		thumb_jit_address(b, n, imm);
-		thumb_jit_load(b, t, 1U, slow->start);
+		thumb_jit_load(jit, b, t, 1U, slow->start);
 		break;
 	case T32_32_STR_i_T3:
 		thumb_jit_address(b, n, imm);
-		thumb_jit_store(b, t, 4U, slow->start);
+		thumb_jit_store(jit, b, t, 4U, slow->start);
 		break;
 	case T32_32_LDRD_i_T1_off:
 	case T32_32_STRD_i_T1_off:
@@ -1767,18 +1876,18 @@ static std_bool thumb_jit_native_memory32(TargetCoreType *core, AthrillJitBuilde
 			AthrillJitLabel *ram_done = athrill_jit_label_new(b);
 			ThumbJitRamTry ram_try;
 
-			for (thumb_jit_ram_begin(b, &ram_try, 8U, slow->start, ram_done); thumb_jit_ram_guard(b, &ram_try);
+			for (thumb_jit_ram_begin(b, &ram_try, 8U, slow->start, ram_done); thumb_jit_ram_guard(jit, b, &ram_try);
 			     thumb_jit_ram_end(b, &ram_try)) {
 				if (id == T32_32_LDRD_i_T1_off) {
 					/* both words read before either register is written (n may be t or t2) */
-					athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 4U)), 4U, FALSE);
+					athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U)), 4U, FALSE);
 					athrill_jit_mov(b, TJ_CTX(fy, 4), TJ_T1);
-					athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 0U)), 4U, FALSE);
+					athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 0U)), 4U, FALSE);
 					athrill_jit_mov(b, TJ_R(t), TJ_T1);
 					athrill_jit_mov(b, TJ_R(t2), TJ_CTX(fy, 4));
 				} else {
-					athrill_jit_store_host(b, TJ_R(t), TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 0U)), 4U);
-					athrill_jit_store_host(b, TJ_R(t2), TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 4U)), 4U);
+					athrill_jit_store_host(b, TJ_R(t), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 0U)), 4U);
+					athrill_jit_store_host(b, TJ_R(t2), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U)), 4U);
 				}
 			}
 			athrill_jit_label_place(b, ram_done);
@@ -1792,9 +1901,9 @@ static std_bool thumb_jit_native_memory32(TargetCoreType *core, AthrillJitBuilde
 			AthrillJitLabel *ram_done = athrill_jit_label_new(b);
 			ThumbJitRamTry ram_try;
 
-			for (thumb_jit_ram_begin(b, &ram_try, 4U * count, slow->start, ram_done); thumb_jit_ram_guard(b, &ram_try);
+			for (thumb_jit_ram_begin(b, &ram_try, 4U * count, slow->start, ram_done); thumb_jit_ram_guard(jit, b, &ram_try);
 			     thumb_jit_ram_end(b, &ram_try)) {
-				thumb_jit_transfer_list(b, registers, TRUE);
+				thumb_jit_transfer_list(jit, b, registers, TRUE);
 				if (t32w_LDM_T2_W(insn) != 0U) {
 					athrill_jit_alu(b, ATHRILL_JIT_ADD, TJ_T0, TJ_T0, athrill_jit_imm((sint64)(4U * count)));
 					athrill_jit_mov(b, TJ_R(n), TJ_T0);
@@ -1811,9 +1920,9 @@ static std_bool thumb_jit_native_memory32(TargetCoreType *core, AthrillJitBuilde
 			AthrillJitLabel *ram_done = athrill_jit_label_new(b);
 			ThumbJitRamTry ram_try;
 
-			for (thumb_jit_ram_begin(b, &ram_try, 4U * count, slow->start, ram_done); thumb_jit_ram_guard(b, &ram_try);
+			for (thumb_jit_ram_begin(b, &ram_try, 4U * count, slow->start, ram_done); thumb_jit_ram_guard(jit, b, &ram_try);
 			     thumb_jit_ram_end(b, &ram_try)) {
-				thumb_jit_transfer_list(b, registers, FALSE);
+				thumb_jit_transfer_list(jit, b, registers, FALSE);
 				if (t32w_STMDB_T1_W(insn) != 0U) {
 					athrill_jit_mov(b, TJ_R(n), TJ_T0);
 				}
@@ -1832,16 +1941,16 @@ static std_bool thumb_jit_native_memory32(TargetCoreType *core, AthrillJitBuilde
 
 			ThumbJitRamTry ram_try;
 
-			for (thumb_jit_ram_begin(b, &ram_try, 4U, not_ram, loaded); thumb_jit_ram_guard(b, &ram_try);
+			for (thumb_jit_ram_begin(b, &ram_try, 4U, not_ram, loaded); thumb_jit_ram_guard(jit, b, &ram_try);
 			     thumb_jit_ram_end(b, &ram_try)) {
-				athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 0U)), 4U, FALSE);
+				athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 0U)), 4U, FALSE);
 			}
 			athrill_jit_label_place(b, not_ram);
-			if (!thumb_jit_rom.known) {
+			if (!jit->rom.known) {
 				athrill_jit_jump(b, slow->start);
 			} else {
-				thumb_jit_guard(b, &thumb_jit_rom, 4U, slow->start);
-				athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(&thumb_jit_rom, 0U)), 4U, FALSE);
+				thumb_jit_guard(b, &jit->rom, 4U, slow->start);
+				athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(&jit->rom, 0U)), 4U, FALSE);
 			}
 			athrill_jit_label_place(b, loaded);
 			athrill_jit_mov(b, TJ_S(d), TJ_T1);
@@ -1849,9 +1958,9 @@ static std_bool thumb_jit_native_memory32(TargetCoreType *core, AthrillJitBuilde
 			AthrillJitLabel *stored = athrill_jit_label_new(b);
 			ThumbJitRamTry ram_try;
 
-			for (thumb_jit_ram_begin(b, &ram_try, 4U, slow->start, stored); thumb_jit_ram_guard(b, &ram_try);
+			for (thumb_jit_ram_begin(b, &ram_try, 4U, slow->start, stored); thumb_jit_ram_guard(jit, b, &ram_try);
 			     thumb_jit_ram_end(b, &ram_try)) {
-				athrill_jit_store_host(b, TJ_S(d), TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 0U)), 4U);
+				athrill_jit_store_host(b, TJ_S(d), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 0U)), 4U);
 			}
 			athrill_jit_label_place(b, stored);
 		}
@@ -1865,7 +1974,7 @@ static std_bool thumb_jit_native_memory32(TargetCoreType *core, AthrillJitBuilde
 			AthrillJitLabel *ram_done = athrill_jit_label_new(b);
 			ThumbJitRamTry ram_try;
 
-			for (thumb_jit_ram_begin(b, &ram_try, 4U * count, slow->start, ram_done); thumb_jit_ram_guard(b, &ram_try);
+			for (thumb_jit_ram_begin(b, &ram_try, 4U * count, slow->start, ram_done); thumb_jit_ram_guard(jit, b, &ram_try);
 			     thumb_jit_ram_end(b, &ram_try)) {
 				/* Armv7-M: the base register is written before the transfers */
 				if (((id == T32_32_VLDM_T2) ? t32w_VLDM_T2_W(insn) : t32w_VSTM_T2_W(insn)) != 0U) {
@@ -1874,10 +1983,10 @@ static std_bool thumb_jit_native_memory32(TargetCoreType *core, AthrillJitBuilde
 				}
 				for (k = 0U; k < count; k++) {
 					if (id == T32_32_VLDM_T2) {
-						athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 4U * k)), 4U, FALSE);
+						athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * k)), 4U, FALSE);
 						athrill_jit_mov(b, TJ_S(d + k), TJ_T1);
 					} else {
-						athrill_jit_store_host(b, TJ_S(d + k), TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 4U * k)), 4U);
+						athrill_jit_store_host(b, TJ_S(d + k), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * k)), 4U);
 					}
 				}
 			}
@@ -1888,7 +1997,7 @@ static std_bool thumb_jit_native_memory32(TargetCoreType *core, AthrillJitBuilde
 		return FALSE;
 	}
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
-	thumb_jit_diff_count(b, &thumb_jit_diff_stats.memory_native);
+	thumb_jit_diff_count(b, &jit->diff_stats.memory_native);
 	{
 		/* STMDB SP! is PUSH.W, LDM SP! is POP.W */
 		uint32 cls = THUMB_JIT_DIFF_MEMORY_LOAD;
@@ -1901,7 +2010,7 @@ static std_bool thumb_jit_native_memory32(TargetCoreType *core, AthrillJitBuilde
 			|| (id == T32_32_VSTR_T1_S) || (id == T32_32_VSTM_T2)) {
 			cls = THUMB_JIT_DIFF_MEMORY_STORE;
 		}
-		thumb_jit_diff_count(b, &thumb_jit_diff_stats.memory_native_class[cls]);
+		thumb_jit_diff_count(b, &jit->diff_stats.memory_native_class[cls]);
 	}
 #endif
 	athrill_jit_label_place(b, slow->resume);
@@ -2021,7 +2130,7 @@ static std_bool thumb_jit_native_fp(AthrillJitBuilder *b, const ThumbDecodedType
  * Emits a load or store natively with its C path in *slow (filled in);
  * FALSE: not one of these. POP {.., PC} goes on to the shared taken exit.
  */
-static std_bool thumb_jit_native_memory(TargetCoreType *core, AthrillJitBuilder *b, const ThumbDecodedType *e, ThumbJitSlow *slow,
+static std_bool thumb_jit_native_memory(ThumbJitState *jit, TargetCoreType *core, AthrillJitBuilder *b, const ThumbDecodedType *e, ThumbJitSlow *slow,
 					AthrillJitLabel *taken)
 {
 	uint16 insn = (uint16)e->insn;
@@ -2033,11 +2142,11 @@ static std_bool thumb_jit_native_memory(TargetCoreType *core, AthrillJitBuilder 
 	uint32 memory_class;
 #endif
 
-	if (thumb_jit_ram_count == 0U) {
+	if (jit->ram_count == 0U) {
 		return FALSE;
 	}
 	if (e->length == 4U) {
-		return thumb_jit_native_memory32(core, b, e, slow);
+		return thumb_jit_native_memory32(jit, core, b, e, slow);
 	}
 	switch (t32_decode16(insn)) {
 	case T32_16_LDRH_i_T1:
@@ -2067,56 +2176,56 @@ static std_bool thumb_jit_native_memory(TargetCoreType *core, AthrillJitBuilder 
 		memory_class = THUMB_JIT_DIFF_MEMORY_LOAD;
 #endif
 		thumb_jit_address(b, t32_LDR_i_T1_Rn(insn), t32_LDR_i_T1_imm5(insn) << 2);
-		thumb_jit_load(b, t32_LDR_i_T1_Rt(insn), 4U, slow->start);
+		thumb_jit_load(jit, b, t32_LDR_i_T1_Rt(insn), 4U, slow->start);
 		break;
 	case T32_16_LDR_i_T2:
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
 		memory_class = THUMB_JIT_DIFF_MEMORY_LOAD;
 #endif
 		thumb_jit_address(b, 13U, t32_LDR_i_T2_imm8(insn) << 2);
-		thumb_jit_load(b, t32_LDR_i_T2_Rt(insn), 4U, slow->start);
+		thumb_jit_load(jit, b, t32_LDR_i_T2_Rt(insn), 4U, slow->start);
 		break;
 	case T32_16_LDRB_i_T1:
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
 		memory_class = THUMB_JIT_DIFF_MEMORY_LOAD;
 #endif
 		thumb_jit_address(b, t32_LDRB_i_T1_Rn(insn), t32_LDRB_i_T1_imm5(insn));
-		thumb_jit_load(b, t32_LDRB_i_T1_Rt(insn), 1U, slow->start);
+		thumb_jit_load(jit, b, t32_LDRB_i_T1_Rt(insn), 1U, slow->start);
 		break;
 	case T32_16_STR_i_T1:
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
 		memory_class = THUMB_JIT_DIFF_MEMORY_STORE;
 #endif
 		thumb_jit_address(b, t32_STR_i_T1_Rn(insn), t32_STR_i_T1_imm5(insn) << 2);
-		thumb_jit_store(b, t32_STR_i_T1_Rt(insn), 4U, slow->start);
+		thumb_jit_store(jit, b, t32_STR_i_T1_Rt(insn), 4U, slow->start);
 		break;
 	case T32_16_STR_i_T2:
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
 		memory_class = THUMB_JIT_DIFF_MEMORY_STORE;
 #endif
 		thumb_jit_address(b, 13U, t32_STR_i_T2_imm8(insn) << 2);
-		thumb_jit_store(b, t32_STR_i_T2_Rt(insn), 4U, slow->start);
+		thumb_jit_store(jit, b, t32_STR_i_T2_Rt(insn), 4U, slow->start);
 		break;
 	case T32_16_STRB_i_T1:
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
 		memory_class = THUMB_JIT_DIFF_MEMORY_STORE;
 #endif
 		thumb_jit_address(b, t32_STRB_i_T1_Rn(insn), t32_STRB_i_T1_imm5(insn));
-		thumb_jit_store(b, t32_STRB_i_T1_Rt(insn), 1U, slow->start);
+		thumb_jit_store(jit, b, t32_STRB_i_T1_Rt(insn), 1U, slow->start);
 		break;
 	case T32_16_LDRH_i_T1:
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
 		memory_class = THUMB_JIT_DIFF_MEMORY_LOAD;
 #endif
 		thumb_jit_address(b, t32_LDRH_i_T1_Rn(insn), t32_LDRH_i_T1_imm5(insn) << 1);
-		thumb_jit_load(b, t32_LDRH_i_T1_Rt(insn), 2U, slow->start);
+		thumb_jit_load(jit, b, t32_LDRH_i_T1_Rt(insn), 2U, slow->start);
 		break;
 	case T32_16_STRH_i_T1:
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
 		memory_class = THUMB_JIT_DIFF_MEMORY_STORE;
 #endif
 		thumb_jit_address(b, t32_STRH_i_T1_Rn(insn), t32_STRH_i_T1_imm5(insn) << 1);
-		thumb_jit_store(b, t32_STRH_i_T1_Rt(insn), 2U, slow->start);
+		thumb_jit_store(jit, b, t32_STRH_i_T1_Rt(insn), 2U, slow->start);
 		break;
 	case T32_16_PUSH_T1:
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
@@ -2135,11 +2244,11 @@ static std_bool thumb_jit_native_memory(TargetCoreType *core, AthrillJitBuilder 
 			AthrillJitLabel *ram_done = athrill_jit_label_new(b);
 			ThumbJitRamTry ram_try;
 
-			for (thumb_jit_ram_begin(b, &ram_try, 4U * count, slow->start, ram_done); thumb_jit_ram_guard(b, &ram_try);
+			for (thumb_jit_ram_begin(b, &ram_try, 4U * count, slow->start, ram_done); thumb_jit_ram_guard(jit, b, &ram_try);
 			     thumb_jit_ram_end(b, &ram_try)) {
 				for (i = 0U, k = 0U; i < 15U; i++) {
 					if ((registers & (1U << i)) != 0U) {
-						athrill_jit_store_host(b, TJ_R(i), TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 4U * k)), 4U);
+						athrill_jit_store_host(b, TJ_R(i), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * k)), 4U);
 						k++;
 					}
 				}
@@ -2165,11 +2274,11 @@ static std_bool thumb_jit_native_memory(TargetCoreType *core, AthrillJitBuilder 
 			AthrillJitLabel *ram_done = athrill_jit_label_new(b);
 			ThumbJitRamTry ram_try;
 
-			for (thumb_jit_ram_begin(b, &ram_try, 4U * count, slow->start, ram_done); thumb_jit_ram_guard(b, &ram_try);
+			for (thumb_jit_ram_begin(b, &ram_try, 4U * count, slow->start, ram_done); thumb_jit_ram_guard(jit, b, &ram_try);
 			     thumb_jit_ram_end(b, &ram_try)) {
 				if ((registers & (1U << 15)) != 0U) {
 					/* the PC value first: an EXC_RETURN value or a clear bit 0 (EPSR.T) takes the C path */
-					athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 4U * (count - 1U))), 4U, FALSE);
+					athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * (count - 1U))), 4U, FALSE);
 					athrill_jit_mov(b, TJ_CTX(fx, 4), TJ_T1);
 					athrill_jit_alu(b, ATHRILL_JIT_AND, TJ_T1, TJ_T1, athrill_jit_imm(0xF0000000LL));
 					athrill_jit_jump_if(b, ATHRILL_JIT_EQ, TJ_T1, athrill_jit_imm(0xF0000000LL), slow->start);
@@ -2178,7 +2287,7 @@ static std_bool thumb_jit_native_memory(TargetCoreType *core, AthrillJitBuilder 
 				}
 				for (i = 0U, k = 0U; i < 15U; i++) {
 					if ((registers & (1U << i)) != 0U) {
-						athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(thumb_jit_cur, 4U * k)), 4U, FALSE);
+						athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * k)), 4U, FALSE);
 						athrill_jit_mov(b, TJ_R(i), TJ_T1);
 						k++;
 					}
@@ -2190,8 +2299,8 @@ static std_bool thumb_jit_native_memory(TargetCoreType *core, AthrillJitBuilder 
 					athrill_jit_mov(b, TJ_CORE(reg.pc, 4), athrill_jit_imm((sint64)e->pc));
 					athrill_jit_alu(b, ATHRILL_JIT_AND, TJ_CORE(reg.next_pc, 4), TJ_CTX(fx, 4), athrill_jit_imm(0xFFFFFFFELL));
 		#ifdef ATHRILL_STM32_JIT_DIFF_TEST
-					thumb_jit_diff_count(b, &thumb_jit_diff_stats.memory_native);
-					thumb_jit_diff_count(b, &thumb_jit_diff_stats.memory_native_class[memory_class]);
+					thumb_jit_diff_count(b, &jit->diff_stats.memory_native);
+					thumb_jit_diff_count(b, &jit->diff_stats.memory_native_class[memory_class]);
 		#endif
 					athrill_jit_jump(b, taken);
 				}
@@ -2203,14 +2312,14 @@ static std_bool thumb_jit_native_memory(TargetCoreType *core, AthrillJitBuilder 
 		return FALSE;
 	}
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
-	thumb_jit_diff_count(b, &thumb_jit_diff_stats.memory_native);
-	thumb_jit_diff_count(b, &thumb_jit_diff_stats.memory_native_class[memory_class]);
+	thumb_jit_diff_count(b, &jit->diff_stats.memory_native);
+	thumb_jit_diff_count(b, &jit->diff_stats.memory_native_class[memory_class]);
 #endif
 	athrill_jit_label_place(b, slow->resume);
 	return TRUE;
 }
 
-static AthrillJitCode *thumb_jit_translate(TargetCoreType *core, uint32 start, uint32 *length_out)
+static AthrillJitCode *thumb_jit_translate(ThumbJitState *jit, TargetCoreType *core, uint32 start, uint32 *length_out)
 {
 	AthrillJitBuilder *b;
 	AthrillAddrType idle_pc = athrill_idle_spin_halt_idle_pc();
@@ -2292,7 +2401,7 @@ static AthrillJitCode *thumb_jit_translate(TargetCoreType *core, uint32 start, u
 	if (length == 0U) {
 		return NULL;
 	}
-	b = athrill_jit_builder_create();
+	b = athrill_jit_builder_create_in(jit->engine);
 	if (b == NULL) {
 		return NULL;
 	}
@@ -2300,7 +2409,7 @@ static AthrillJitCode *thumb_jit_translate(TargetCoreType *core, uint32 start, u
 	taken = athrill_jit_label_new(b);
 	self_exit = athrill_jit_label_new(b);
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
-	thumb_jit_diff_count(b, &thumb_jit_diff_stats.block_entries);
+	thumb_jit_diff_count(b, &jit->diff_stats.block_entries);
 #endif
 	/* entry check: a chained run stops before a block that would go over its budget */
 	athrill_jit_alu(b, ATHRILL_JIT_ADD, TJ_T0, athrill_jit_done(), athrill_jit_imm((sint64)length));
@@ -2319,29 +2428,29 @@ static AthrillJitCode *thumb_jit_translate(TargetCoreType *core, uint32 start, u
 		athrill_jit_count(b, 1U);
 		if (it_before[i] >= 0) {
 			/* in an IT block: the executor takes its condition from ITSTATE; then ITAdvance() */
-			thumb_jit_emit_call(b, core, e, kind, complete_exit, taken, (sint32)ArmITAdvance((uint32)it_before[i]));
+			thumb_jit_emit_call(jit, b, core, e, kind, complete_exit, taken, (sint32)ArmITAdvance((uint32)it_before[i]));
 			continue;
 		}
 		if (it_head[i]) {
 			/* IT: the executor writes ITSTATE; it_written is for complete() of this instruction only */
-			thumb_jit_emit_call(b, core, e, kind, complete_exit, taken, -1);
+			thumb_jit_emit_call(jit, b, core, e, kind, complete_exit, taken, -1);
 			athrill_jit_mov(b, TJ_CORE(it_written, 4), athrill_jit_imm(0));
 			continue;
 		}
-		if (thumb_jit_native(core, b, e, &ends, taken_exits, &taken_count)) {
+		if (thumb_jit_native(jit, core, b, e, &ends, taken_exits, &taken_count)) {
 			if (ends) {
 				native_end = TRUE;
 				break;
 			}
 			continue;
 		}
-		if (thumb_jit_native_memory(core, b, e, &slows[slow_count], taken)
+		if (thumb_jit_native_memory(jit, core, b, e, &slows[slow_count], taken)
 			|| thumb_jit_native_fp(b, e, &slows[slow_count])) {
 			slow_count++;
 			continue;
 		}
 		(void)next;
-		thumb_jit_emit_call(b, core, e, kind, complete_exit, taken, -1);
+		thumb_jit_emit_call(jit, b, core, e, kind, complete_exit, taken, -1);
 	}
 	if (!native_end) {
 		/* PC after the last instruction (a native one does not write it) */
@@ -2357,7 +2466,7 @@ static AthrillJitCode *thumb_jit_translate(TargetCoreType *core, uint32 start, u
 	/* the C paths of the native loads and stores: the instruction called, then back */
 	for (i = 0U; i < slow_count; i++) {
 		athrill_jit_label_place(b, slows[i].start);
-		thumb_jit_emit_call(b, core, slows[i].entry, THUMB_JIT_MEMORY, complete_exit, taken, -1);
+		thumb_jit_emit_call(jit, b, core, slows[i].entry, THUMB_JIT_MEMORY, complete_exit, taken, -1);
 		athrill_jit_jump(b, slows[i].resume);
 	}
 	/* the taken exits of the native conditional branches */
@@ -2395,7 +2504,7 @@ static AthrillJitCode *thumb_jit_translate(TargetCoreType *core, uint32 start, u
  * the instructions executed (0: none, the caller runs execute_one()), *err
  * the result of the last one.
  */
-static inline uint64 thumb_jit_run(TargetCoreType *core, uint64 budget, uint64 *clock, Std_ReturnType *err)
+static inline uint64 thumb_jit_run(ThumbJitState *jit, TargetCoreType *core, uint64 budget, uint64 *clock, Std_ReturnType *err)
 {
 	uint32 pc = core->reg.pc;
 	ThumbDecodedType *e;
@@ -2405,20 +2514,20 @@ static inline uint64 thumb_jit_run(TargetCoreType *core, uint64 budget, uint64 *
 	uint64 done;
 
 	*err = STD_E_OK;
-	if (thumb_jit_clock == NULL) {
-		thumb_jit_clock = clock;
+	if (jit->clock == NULL) {
+		jit->clock = clock;
 		/* plain memory for the native loads and stores: every RAM region (the stack's first), the code's ROM */
-		thumb_jit_find_rams(core, core->reg.r[13]);
-		thumb_jit_find_region(core, &thumb_jit_rom, pc, FALSE);
+		thumb_jit_find_rams(jit, core, core->reg.r[13]);
+		thumb_jit_find_region(core, &jit->rom, pc, FALSE);
 	}
 	if (core->m.priority_check && !core->m.pending_check) {
 		(void)thumb_priority_settled(core);	/* as execute_slow() would before the instruction */
 	}
-	if ((clock != thumb_jit_clock) || core->m.pending_check || core->m.priority_check || core->m.lockup
+	if ((clock != jit->clock) || core->m.pending_check || core->m.priority_check || core->m.lockup
 		|| !core->m.epsr_t || (core->reg.itstate != 0U)) {
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
 		if (core->reg.itstate != 0U) {
-			thumb_jit_diff_stats.it_fallbacks++;
+			jit->diff_stats.it_fallbacks++;
 		}
 #endif
 		return 0U;
@@ -2427,56 +2536,56 @@ static inline uint64 thumb_jit_run(TargetCoreType *core, uint64 budget, uint64 *
 	if ((e == NULL) || thumb_jit_is_host(e)) {
 		return 0U;
 	}
-	if ((e->jit_code == NULL) || (e->jit_epoch != thumb_jit_epoch)) {
-		if ((e->jit_failed_epoch == thumb_jit_epoch) && (e->jit_code == NULL)) {
+	if ((e->jit_code == NULL) || (e->jit_epoch != jit->epoch)) {
+		if ((e->jit_failed_epoch == jit->epoch) && (e->jit_code == NULL)) {
 			return 0U;	/* this block could not be translated in this epoch */
 		}
-		fresh = thumb_jit_translate(core, pc, &length);
+		fresh = thumb_jit_translate(jit, core, pc, &length);
 		if (fresh == NULL) {
-			e->jit_failed_epoch = thumb_jit_epoch;
-			thumb_jit_failures++;
+			e->jit_failed_epoch = jit->epoch;
+			jit->failures++;
 			return 0U;
 		}
-		athrill_jit_cache_insert(thumb_jit_cache, pc, 0U, thumb_jit_epoch, fresh);
-		thumb_jit_pending_slot = NULL;	/* the insert may have freed the block it belongs to */
-		thumb_jit_pending_indirect = FALSE;
+		athrill_jit_cache_insert(jit->cache, pc, 0U, jit->epoch, fresh);
+		jit->pending_slot = NULL;	/* the insert may have freed the block it belongs to */
+		jit->pending_indirect = FALSE;
 		{
 			/* a full cache frees every block first: no entry's jit_code may stay */
 			AthrillJitCacheStats st;
 
-			athrill_jit_cache_get_stats(thumb_jit_cache, &st);
-			if (st.flushes != thumb_jit_flushes) {
-				thumb_jit_flushes = st.flushes;
-				thumb_jit_epoch++;
+			athrill_jit_cache_get_stats(jit->cache, &st);
+			if (st.flushes != jit->flushes) {
+				jit->flushes = st.flushes;
+				jit->epoch++;
 			}
 		}
-		thumb_jit_translated++;
+		jit->translated++;
 		e->jit_code = fresh;
-		e->jit_epoch = thumb_jit_epoch;
+		e->jit_epoch = jit->epoch;
 		e->jit_length = length;
 	}
 	if (e->jit_length > budget) {
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
-		thumb_jit_diff_stats.budget_fallbacks++;
+		jit->diff_stats.budget_fallbacks++;
 #endif
 		return 0U;
 	}
 	code = (const AthrillJitCode *)e->jit_code;
 	/* the run before ended at an exit to this PC: link it here */
-	if ((thumb_jit_pending_slot != NULL) && (athrill_jit_chain_tag(thumb_jit_pending_slot) == pc)) {
-		athrill_jit_chain_link(thumb_jit_pending_slot, code);
+	if ((jit->pending_slot != NULL) && (athrill_jit_chain_tag(jit->pending_slot) == pc)) {
+		athrill_jit_chain_link(jit->pending_slot, code);
 	}
-	thumb_jit_pending_slot = NULL;
-	if (thumb_jit_pending_indirect && ((AthrillAddrType)pc != core->context.halt->idle_pc)) {
+	jit->pending_slot = NULL;
+	if (jit->pending_indirect && ((AthrillAddrType)pc != core->context.halt->idle_pc)) {
 		athrill_jit_chain_indirect_set(pc, code);
 	}
-	thumb_jit_pending_indirect = FALSE;
-	thumb_jit_ctx.clock_base = *clock;
-	thumb_jit_ctx.budget = budget;
-	thumb_jit_ctx.chain_slot = 0U;
-	thumb_jit_ctx.indirect_miss = 0U;
-	thumb_jit_ctx.exit_kind = THUMB_JIT_EXIT_NONE;
-	thumb_jit_ctx.err = 0U;
+	jit->pending_indirect = FALSE;
+	jit->ctx.clock_base = *clock;
+	jit->ctx.budget = budget;
+	jit->ctx.chain_slot = 0U;
+	jit->ctx.indirect_miss = 0U;
+	jit->ctx.exit_kind = THUMB_JIT_EXIT_NONE;
+	jit->ctx.err = 0U;
 	/* set by an instruction only when the block ends right after it (complete()); fault details, as in
 	 * execute_one(), belong only to the instruction that set them: none for the blocks of this run */
 	core->it_written = FALSE;
@@ -2484,21 +2593,21 @@ static inline uint64 thumb_jit_run(TargetCoreType *core, uint64 budget, uint64 *
 	core->exc_return_pending = FALSE;
 	core->data_fault_valid = FALSE;
 	core->alignment_fault = FALSE;
-	done = athrill_jit_code_run(code, core, &thumb_jit_ctx);
-	*clock = thumb_jit_ctx.clock_base + done;
-	thumb_jit_runs++;
-	thumb_jit_insns += done;
+	done = athrill_jit_code_run(code, core, &jit->ctx);
+	*clock = jit->ctx.clock_base + done;
+	jit->runs++;
+	jit->insns += done;
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
-	if (thumb_jit_ctx.indirect_miss != 0U) {
-		thumb_jit_diff_stats.indirect_misses++;
+	if (jit->ctx.indirect_miss != 0U) {
+		jit->diff_stats.indirect_misses++;
 	}
 #endif
-	thumb_jit_pending_slot = (AthrillJitChainSlot *)(uintptr_t)thumb_jit_ctx.chain_slot;
-	thumb_jit_pending_indirect = (thumb_jit_ctx.indirect_miss != 0U);
-	if (thumb_jit_ctx.exit_kind == THUMB_JIT_EXIT_COMPLETE) {
+	jit->pending_slot = (AthrillJitChainSlot *)(uintptr_t)jit->ctx.chain_slot;
+	jit->pending_indirect = (jit->ctx.indirect_miss != 0U);
+	if (jit->ctx.exit_kind == THUMB_JIT_EXIT_COMPLETE) {
 		/* the last instruction asked for complete(): PC is still its own */
-		*err = complete(core, (Std_ReturnType)thumb_jit_ctx.err);
-	} else if (thumb_jit_ctx.exit_kind == THUMB_JIT_EXIT_SELF) {
+		*err = complete(core, (Std_ReturnType)jit->ctx.err);
+	} else if (jit->ctx.exit_kind == THUMB_JIT_EXIT_SELF) {
 		const ThumbDecodedType *self = thumb_jit_entry(core, core->reg.pc);
 
 		if ((self != NULL) && self->branch_to_self) {
@@ -2544,6 +2653,10 @@ Std_ReturnType thumb_execute_run(TargetCoreType *core, uint64 max_clocks, uint64
 	AthrillAddrType idle_pc = core->context.halt->idle_pc;
 
 	const std_bool *accessed = &stm32_core_device(core)->accessed;
+#ifdef ATHRILL_ENABLE_JIT
+	ThumbJitState *jit = thumb_jit_state(core);
+	int jit_mode = (jit != NULL) ? jit->mode : 0;
+#endif
 
 	while ((n < max_clocks) && !core->is_halt && !*accessed && !core->reset_pending
 		&& !core->scs.reset_requested) {
@@ -2551,12 +2664,11 @@ Std_ReturnType thumb_execute_run(TargetCoreType *core, uint64 max_clocks, uint64
 			break;
 		}
 #ifdef ATHRILL_ENABLE_JIT
-		if (
-#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
-			!core->context.disable_jit &&
-#endif
-			thumb_jit_enabled()) {
-			uint64 done = thumb_jit_run(core, max_clocks - n, clock, &err);
+		if (jit_mode < 0) {
+			jit_mode = thumb_jit_read_mode(jit);
+		}
+		if (jit_mode == 1) {
+			uint64 done = thumb_jit_run(jit, core, max_clocks - n, clock, &err);
 
 			if (done != 0U) {
 				n += done;

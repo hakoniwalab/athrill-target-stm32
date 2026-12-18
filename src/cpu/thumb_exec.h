@@ -44,6 +44,12 @@ static inline std_bool stm32_idle_ready(TargetCoreType *core)
 std_bool thumb_is_branch_to_self(TargetCoreType *core, AthrillAddrType pc);
 
 #ifdef ATHRILL_ENABLE_JIT
+#if defined(ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE)
+#include <stdio.h>
+void thumb_jit_init(TargetCoreType *core, std_bool process, FILE *diagnostics);
+void thumb_jit_finish(const TargetCoreType *core);
+void thumb_jit_destroy(TargetCoreType *core);
+#endif
 /* thumb_gen32.c: the single-precision arithmetic of the JIT (regs: d | n << 8 | m << 16) */
 Std_ReturnType thumb_jit_fp_vadd(TargetCoreType *core, uint32 regs);
 Std_ReturnType thumb_jit_fp_vsub(TargetCoreType *core, uint32 regs);
