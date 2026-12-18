@@ -401,6 +401,8 @@ firmware, the board and `fly.py` are the same. It is the faster way for one vehi
 aircraft. Athrill can still join Hakoniwa as an asset that publishes the pose to a viewer: that is how the Business Pack
 Recipe [above](#run-it-with-the-business-pack) draws the x500 in the browser.
 
+Two PX4 on two boards in one `athrill3`, flying two x500 in one world: [docs/two-machines.md](two-machines.md).
+
 **What it needs:**
 - the in-process sensor device, `libhako_sensor_device_inproc.dylib` (`.so` on Linux), built from athrill-device
   against the Hakoniwa Drone release of step 2

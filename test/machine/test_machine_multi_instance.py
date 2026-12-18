@@ -4,6 +4,8 @@ import re
 import subprocess
 import tempfile
 
+from machine_test_helpers import config_text, state_lines
+
 parser = argparse.ArgumentParser()
 parser.add_argument("program", type=Path)
 parser.add_argument("cli", type=Path)
@@ -36,10 +38,7 @@ with tempfile.TemporaryDirectory() as directory:
     def reference(name, elf, clocks, dtb, jit):
         config = work / (name + ".txt")
         config.write_text(
-            f"DEVICE_CPU_FREQ 216\nDEBUG_FUNC_ENABLE_SKIP_CLOCK 0\n"
-            f"DEVICE_CONFIG_STATE_HASH 1\nDEVICE_CONFIG_CONSOLE_STDIN 0\n"
-            f"DEVICE_CONFIG_DEVICE_TREE {dtb.resolve()}\n"
-            f"DEVICE_CONFIG_STM32_JIT {jit}\n"
+            config_text(dtb, jit)
             + (f"DEVICE_CONFIG_STM32_UART2_TCP_PORT {args.tcp_port}\n" if args.tcp_port else "")
         )
         result = subprocess.run(
@@ -50,7 +49,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert result.returncode == 1, result.stderr
         console = re.findall(rb"^Hello, [^\r\n]*\n", result.stdout, re.M)
         assert len(console) == 1, result.stdout
-        state = re.findall(rb"^(?:SAMPLES?|FINAL|STATE) [^\n]*\n", result.stderr, re.M)
+        state = state_lines(result.stderr)
         assert len(state) >= 5, result.stderr
         jit_lines = re.findall(rb"^INFO: (?:STM32 JIT on|JIT native RAM|JIT block runs)[^\n]*\n", result.stderr, re.M)
         if jit:
