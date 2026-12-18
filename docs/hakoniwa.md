@@ -69,8 +69,11 @@ flight is running, stop it, then start it with `--udp`:
 ```bash
 python3 tools/recipe/athrill_pixhawk.py stop px4-hakoniwa-viewer
 python3 tools/recipe/athrill_pixhawk.py start px4-hakoniwa-viewer --udp
-hawkeye
+hawkeye -origin 47.641468 -122.140165 121.3
 ```
+
+`-origin` is where the vehicle starts (latitude, longitude, altitude). With Hawkeye's default origin, far from this
+place, the flight track moves in steps of about a metre.
 
 With `--udp`, PX4's MAVLink goes to Hawkeye (UDP `19410`) and QGroundControl (UDP `14550`) instead of TCP `5760`.
 Both connect by themselves, and the browser view keeps working. Hawkeye and QGroundControl show the state that the

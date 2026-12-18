@@ -130,8 +130,9 @@ def write_readme(root, platform, runtime, toppers_license):
    You need Python 3.12 or later and Hawkeye or QGroundControl installed.{macos_requirement}
 2. Run `{command}`. The first start creates the SD card image and configures PX4.
    Allow a few minutes for this and about 1 GiB of disk space for the image.
-3. Open Hawkeye on UDP port `19410` or QGroundControl on UDP port `14550` on
-   this computer. When PX4 is ready, type `commander takeoff` in the PX4 console
+3. Start Hawkeye with `hawkeye -origin 47.641468 -122.140165 121.3` (it listens on UDP port
+   `19410`; the origin is where the x500 starts, and without it the track moves in
+   steps of about a metre), or open QGroundControl on UDP port `14550` on this computer. When PX4 is ready, type `commander takeoff` in the PX4 console
    or use the takeoff control in QGroundControl.
 
 Hawkeye shows the x500's position, altitude and flight track. On the ground,
