@@ -50,29 +50,40 @@ hawkeye -n 2 -origin 47.641468 -122.140165 121.3
   origin and the paths come out in steps.
 - QGroundControl finds both on UDP 14550 without any setting, as Vehicle 1 and Vehicle 2. Choose the vehicle at the
   top of the window, then take off as usual.
-- The NuttX console of each machine is a TCP port:
+- Open each machine's NuttX console in its own terminal with `athrill-console --port <port> --machine-id <n>`.
+  Use the `athrill-console` built next to `athrill3`. Both consoles share port 4560 by default. Set
+  `ATHRILL_CONSOLE_PORT` when running the example to use another port.
 
 ```bash
-nc 127.0.0.1 4560
+athrill-target-stm32/build-multi/athrill-console --port 4560 --machine-id 0
 ```
 
 ```bash
-nc 127.0.0.1 4561
+athrill-target-stm32/build-multi/athrill-console --port 4560 --machine-id 1
 ```
+
+Press Ctrl-] then q to leave the console. Press Ctrl-] twice to send one Ctrl-] to the machine. Close and open either
+console again while the machines run. The last 64 KiB of output while nobody is connected is kept and shown on
+connect. `--console-log` keeps a full copy in a file.
 
 ## How it is set up
 
 The command line names each machine after `--machine`, with the same options as a single run:
 
 ```text
-athrill3 --machine -c1 -m memory.txt -d m0/device_config.txt --console m0/console.txt --log m0/log.txt px4_fmu-v5_default.elf \
-         --machine -c1 -m memory.txt -d m1/device_config.txt --console m1/console.txt --log m1/log.txt px4_fmu-v5_default.elf
+athrill3 --console-port 4560 --machine -c1 -m memory.txt -d m0/device_config.txt --console-log m0/console.txt --log m0/log.txt px4_fmu-v5_default.elf \
+         --machine -c1 -m memory.txt -d m1/device_config.txt --console-log m1/console.txt --log m1/log.txt px4_fmu-v5_default.elf
 ```
 
 - The machines are numbered in the order given, from 0. That number is the **machine index**.
 - `-m`, `-d`, `-c`, `-t`, `-b` mean what they mean in a single run. Without `-t` a machine runs until it is stopped.
-- `--console <file>` and `--log <file>` take that machine's console and its messages. Without them every machine
-  writes to the standard output and the standard error.
+- `--console-log <file>` copies that machine's console output to a file. `--log <file>` redirects its diagnostic messages.
+- `--console-port <port>` is process-wide and comes before the first `--machine`. It listens on 127.0.0.1 only.
+- Each machine can select `--console stdio` or `--console tcp`. The default with a console port is `tcp`. At most one
+  machine can use `stdio`. Its console uses the terminal until a client attaches and returns to the terminal on detach.
+  While the client is attached, keys from the terminal are dropped. Without a console port, all machines write to
+  standard output by default, and none receives keyboard input unless `--console stdio` is given.
+- `nc 127.0.0.1 4560` also works. Send `machine <n>` followed by a newline first. The terminal is not in raw mode.
 - The interactive debugger (`-i`, `-r`, `-g`), `-p` and the Hakoniwa asset options are for a single run and are
   refused after `--machine`.
 - If one machine cannot be created, none runs, and the message names the machine.
@@ -85,7 +96,7 @@ Each machine has its own configuration file, F-RAM and SD card. What tells the t
 | MAVLink system id | 1 | 2 | PX4 parameter `MAV_SYS_ID`, stored in each F-RAM by the first run |
 | MAVLink to Hawkeye | UDP 19410 | UDP 19411 | `DEVICE_CONFIG_STM32_UART2_UDP_PEER_1 127.0.0.1@<port>` |
 | MAVLink to QGroundControl | UDP 14550 | UDP 14550 | `DEVICE_CONFIG_STM32_UART2_UDP_PEER_2 127.0.0.1@14550` |
-| Console | TCP 4560 | TCP 4561 | `DEVICE_CONFIG_STM32_UART7_TCP_PORT 4560`: a listening port is the given port plus the machine index |
+| Console | TCP 4560, machine 0 | TCP 4560, machine 1 | `--console-port 4560` (one port, machine selected by index) |
 | Aircraft | 0 | 1 | the machine index |
 | Start position | origin | 5 m east | `work/airframe/drone_config_<i>.json` |
 
