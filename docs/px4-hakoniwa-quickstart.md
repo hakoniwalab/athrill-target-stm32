@@ -115,8 +115,11 @@ For Linux and Windows, see [Hawkeye's installation guide](https://px4.github.io/
 in another terminal:
 
 ```sh
-hawkeye
+hawkeye -origin 47.641468 -122.140165 121.3
 ```
+
+`-origin` is where the x500 starts (latitude, longitude, altitude). Hawkeye draws in single precision around its
+origin, and with its default origin, far from this place, the flight track moves in steps of about a metre.
 
 It listens on UDP `19410` and connects by itself. If the desktop app shows a start screen, choose **Connect to a
 vehicle**.
