@@ -32,8 +32,6 @@ typedef struct {
 } NumericHostValue;
 
 typedef struct TargetDeviceState {
-	uint8 scs_data[ARM_M_SCS_DEVICE_SIZE];
-	uint8 dwt_data[ARM_M_DWT_SIZE];
 	uint64 systick_last_clock;
 	uint64 systick_remainder;
 	uint32 demcr;
@@ -48,9 +46,13 @@ typedef struct TargetDeviceState {
 	struct MpuAddressMap *map;
 	struct ConsoleInputBuffer *console_input;
 	uint64 frequency_hz;
+	/* Keep frequently accessed fields at small offsets. */
+	uint8 scs_data[ARM_M_SCS_DEVICE_SIZE];
+	uint8 dwt_data[ARM_M_DWT_SIZE];
 	MmioAdapter mmio[STM32_MAX_MMIO_ADAPTERS];
 	NumericHostValue numeric_host_values[STM32_MAX_HOST_VALUES];
 	uint32 numeric_host_value_count;
+	char machine_index[11];
 	struct AthrillDeviceRuntime *runtime;
 	char plugin_mappings[STM32_MAX_PLUGINS][STM32_MAX_PLUGIN_MAPPING];
 #ifdef EXDEV_ENABLE

@@ -146,10 +146,10 @@ std_bool stm32_device_tree_build(CpuType *cpu)
 	char *legacy_value = NULL;
 	uint32 mhz = 216U;
 	int plugin_count;
-	stm32_device_tree_destroy(device);
 	stm32_host_reset_values(device);
 	if (athrill_machine_get_devcfg_string(device->machine, "DEVICE_CONFIG_DEVICE_TREE", &path, TRUE) != STD_E_OK) {
 		char *board = NULL;
+		stm32_device_tree_destroy(device);
 		/* The boards built by C code are gone (hakoniwalab/athrill-device#13):
 		 * a configuration that still names one must not run without a board. */
 		if (stm32_host_config_string(device, "DEVICE_CONFIG_STM32_BOARD", &board) == STD_E_OK) {
@@ -166,6 +166,7 @@ std_bool stm32_device_tree_build(CpuType *cpu)
 	(void)athrill_machine_get_devcfg_string(device->machine, "DEVICE_CONFIG_STM32_FRAM_FILE", &legacy_value, TRUE);
 	plugin_count = collect_plugins(device, plugins);
 	if (plugin_count < 0) {
+		stm32_device_tree_destroy(device);
 		printf("DEVICE_TREE_ERROR code=plugin-config node=/ property=DEVICE_CONFIG_DEVICE_PLUGIN reason=expected-compatible=path\n");
 		exit(1);
 	}
@@ -180,7 +181,7 @@ std_bool stm32_device_tree_build(CpuType *cpu)
 	device->frequency_hz = (uint64)mhz * 1000000U;
 	options.host_values = host_values;
 	options.host_value_count = collect_host_values(device, host_values);
-	if (athrill_device_build(&options, &target_ops, device, &device->runtime) != 0) {
+	if (athrill_device_rebuild(device->runtime, &options, &target_ops, device, &device->runtime) != 0) {
 		printf("ERROR: DEVICE_CONFIG_DEVICE_TREE build failed\n");
 		exit(1);
 	}

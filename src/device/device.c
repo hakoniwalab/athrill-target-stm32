@@ -48,6 +48,8 @@ void device_init(CpuType *cpu, DeviceClockType *clock)
 	device->core = &cpu->cores[0].core;
 	device->clock = &clock->clock;
 	device->machine = athrill_current_thread_machine();
+	(void)snprintf(device->machine_index, sizeof(device->machine_index), "%u",
+		athrill_machine_index(device->machine));
 	device->map = &mpu_address_map;
 	device->console_input = athrill_machine_console_input(device->machine);
 	device->system_reset_requested = FALSE;

@@ -14,8 +14,6 @@ typedef struct TargetCpuState {
 	std_bool initialized;	/* cpu_init() also runs at a host reset */
 	uint32 nvic_num_irq;
 	uint32 nvic_priority_bits;
-	uint32 pc_sample_block[PC_SAMPLE_MAX];
-	uint32 pc_sample_count[PC_SAMPLE_MAX];
 	uint32 pc_sample_used;
 	uint64 sampled_clocks;
 	uint64 halted_samples;
@@ -29,6 +27,9 @@ typedef struct TargetCpuState {
 	uint32 pc_trace_remaining;
 	std_bool print_state_hash;
 	Stm32DeviceState device;
+	/* Keep frequently accessed fields at small offsets. */
+	uint32 pc_sample_block[PC_SAMPLE_MAX];
+	uint32 pc_sample_count[PC_SAMPLE_MAX];
 } TargetCpuStateType;
 
 #endif

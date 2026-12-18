@@ -17,28 +17,13 @@
 #include "memory_window.h"
 #include <string.h>
 
-/*
- * ConditionHolds(cond, APSR) as a table: bit NZCV of cond_table[cond], made
- * from ConditionHolds itself (thumb_fast_init).
- */
-static uint16 cond_table[16];
-
-static void thumb_fast_init(void)
-{
-	uint32 cond;
-	uint32 nzcv;
-
-	if (cond_table[ARM_COND_AL] != 0U) {
-		return;
-	}
-	for (cond = 0U; cond < 16U; cond++) {
-		for (nzcv = 0U; nzcv < 16U; nzcv++) {
-			if (ConditionHolds(cond, nzcv << 28)) {
-				cond_table[cond] |= (uint16)(1U << nzcv);
-			}
-		}
-	}
-}
+/* ConditionHolds(cond, APSR): bit NZCV of the mask for each condition. */
+static const uint16 cond_table[16] = {
+	0xF0F0U, 0x0F0FU, 0xCCCCU, 0x3333U,
+	0xFF00U, 0x00FFU, 0xAAAAU, 0x5555U,
+	0x0C0CU, 0xF3F3U, 0xAA55U, 0x55AAU,
+	0x0A05U, 0xF5FAU, 0xFFFFU, 0xFFFFU,
+};
 
 static inline bool holds(uint32 cond, uint32 apsr)
 {
@@ -532,7 +517,6 @@ static Std_ReturnType fast_str_i_t4_post(TargetCoreType *core, uint32 insn)
 
 ThumbExec16 thumb_fast_executor16(uint16 insn)
 {
-	thumb_fast_init();
 	switch (t32_decode16(insn)) {
 	case T32_16_PUSH_T1: return fast_push_t1;
 	case T32_16_POP_T1: return fast_pop_t1;
@@ -563,7 +547,6 @@ ThumbExec16 thumb_fast_executor16(uint16 insn)
 
 ThumbExec32 thumb_fast_executor32(uint32 insn)
 {
-	thumb_fast_init();
 	switch (t32_decode32(insn)) {
 	case T32_32_BL_i_T1: return fast_bl_i_t1;
 	case T32_32_B_T3: return fast_b_t3;

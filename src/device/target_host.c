@@ -295,6 +295,10 @@ static sint32 lookup_host_value(Stm32DeviceState *device, const char *key, const
 	if (key == NULL || value == NULL) {
 		return -1;
 	}
+	if (strcmp(key, ATHRILL_DEVICE_MACHINE_INDEX_HOST_VALUE) == 0) {
+		*value = device->machine_index;
+		return 0;
+	}
 	if (stm32_host_config_string(device, key, &configured) == STD_E_OK) {
 		*value = configured;
 		return 0;
