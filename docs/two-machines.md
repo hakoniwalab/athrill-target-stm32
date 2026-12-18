@@ -62,9 +62,10 @@ athrill-target-stm32/build-multi/athrill-console --port 4560 --machine-id 0
 athrill-target-stm32/build-multi/athrill-console --port 4560 --machine-id 1
 ```
 
-Press Ctrl-] then q to leave the console. Press Ctrl-] twice to send one Ctrl-] to the machine. Close and open either
-console again while the machines run. The last 64 KiB of output while nobody is connected is kept and shown on
-connect. `--console-log` keeps a full copy in a file.
+Every key goes to the machine as typed, Ctrl-C, Ctrl-Z and arrow keys included, so Ctrl-C does not quit the console.
+Press Ctrl-] then q to leave it. Press Ctrl-] twice to send one Ctrl-] to the machine. Close and open either console
+again while the machines run. The last 64 KiB of output while nobody is connected is kept and shown on connect.
+`--console-log` keeps a full copy in a file.
 
 ## How it is set up
 
