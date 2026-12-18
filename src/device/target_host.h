@@ -21,6 +21,7 @@
 #include "athrill_device_if.h"
 #include "std_errno.h"
 
+#include "device_state.h"
 
 sint32 stm32_host_mmio_register(void *context, uint64 address, uint64 size,
 	const AthrillDeviceMmioOps *ops, void *instance, AthrillDeviceMmioToken *token);
@@ -46,8 +47,8 @@ void stm32_host_end_batch(void *context);
 void stm32_host_request_system_reset(void *context, uint32 reason);
 
 /* A configuration string without the core's echo on stdout. */
-Std_ReturnType stm32_host_config_string(const char *key, char **value);
+Std_ReturnType stm32_host_config_string(Stm32DeviceState *device, const char *key, char **value);
 /* Forget the numeric host values cached by stm32_host_value (new build). */
-void stm32_host_reset_values(void);
+void stm32_host_reset_values(Stm32DeviceState *device);
 
 #endif

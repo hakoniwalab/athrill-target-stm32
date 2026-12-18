@@ -9,11 +9,6 @@
 
 static uint64 now;
 
-uint64 cpuemu_get_clock(void)
-{
-	return now;
-}
-
 void test_arm_m_dwt(uint64 *clock, int *checks, int *failures);
 
 int main(void)

@@ -12,10 +12,21 @@ void device_raise_int(uint16 intno);
  * their next event again. Other reads only bring a device up to the clock;
  * the batch already ends at the next event the devices reported.
  */
-extern std_bool stm32_device_accessed;
+static inline Stm32DeviceState *stm32_core_device(const TargetCoreType *core)
+{
+#ifdef ATHRILL_ENABLE_MULTI_INSTANCE
+	return core->context.device;
+#else
+	(void)core;
+	return &virtual_cpu.target_state.device;
+#endif
+}
 /* Schedule the peripheral side of a system reset at the end of the current
  * device tick. Safe to call from an athrill-device model callback. */
-void stm32_device_request_system_reset(void);
+void stm32_device_request_system_reset(Stm32DeviceState *device);
 /* Whether interrupt intno is active (its handler running or preempted). */
-std_bool intc_irq_active(uint32 intno);
+std_bool stm32_intc_irq_active(TargetCoreType *core, uint32 intno);
+int stm32_intc_raise_intr(TargetCoreType *core, uint32 intno);
+/* The NVIC of the board (lines, priority bits), from its Devicetree. */
+void stm32_cpu_configure_nvic(CpuType *cpu, uint32 num_irq, uint32 priority_bits);
 #endif

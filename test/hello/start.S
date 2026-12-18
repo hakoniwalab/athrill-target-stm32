@@ -19,6 +19,11 @@
     .thumb_func
     .global reset_handler
 reset_handler:
+#ifdef ATHRILL_TEST_ALTERNATE_HELLO
+    movs  r4, #42
+    ldr   r5, =0x20000000
+    str   r4, [r5]
+#endif
     ldr   r0, =USART3_BASE
     movs  r1, #0x9                  /* CR1: UE, TE */
     str   r1, [r0, #0]
@@ -40,6 +45,10 @@ done:
 
     .align 2
 message:
+#ifdef ATHRILL_TEST_ALTERNATE_HELLO
+    .asciz "Hello, second STM32!\n"
+#else
     .asciz "Hello, Athrill STM32!\n"
+#endif
     .align 2
     .ltorg

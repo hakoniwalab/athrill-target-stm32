@@ -132,7 +132,7 @@ static inline Std_ReturnType ArmMemU_R(TargetCoreType *core, uint32 address, uin
 	uint32 v;
 	uint32 i;
 	Std_ReturnType err;
-	const uint8 *p = memory_window_pointer(address, size);
+	const uint8 *p = memory_window_pointer(core, address, size);
 
 	if (p != NULL) {
 		if (size == 4U) {
@@ -181,7 +181,7 @@ static inline Std_ReturnType ArmMemU_W(TargetCoreType *core, uint32 address, uin
 {
 	uint32 i;
 	Std_ReturnType err;
-	uint8 *p = memory_window_write_pointer(address, size);
+	uint8 *p = memory_window_write_pointer(core, address, size);
 	uint16 v16;
 
 	if (p != NULL) {
@@ -335,12 +335,9 @@ static inline uint32 ArmFPSCR(const TargetCoreType *core)
 }
 
 /* The floating-point mode (DEVICE_CONFIG_ARM_FP_MODE): fast (the host's FPU where exact) or strict. */
-extern std_bool stm32_fp_host_fast;
-
 static inline bool ArmFPHostFast(const TargetCoreType *core)
 {
-	(void)core;
-	return stm32_fp_host_fast;
+	return core->context.fp_host_fast;
 }
 
 static inline void ArmFPSCRWrite(TargetCoreType *core, uint32 value)

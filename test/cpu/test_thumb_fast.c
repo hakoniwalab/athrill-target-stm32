@@ -6,6 +6,7 @@
  * once by each executor on its own copy of the state and of the memory; the
  * return value, the whole core state and the memory must be the same.
  */
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include "thumb_fast.h"
@@ -17,22 +18,20 @@
 #define RAM_BASE	0x20000000U
 #define RAM_SIZE	0x10000U
 
-MemoryWindowType memory_windows[2];
-MemoryWindowType memory_code_window;
-std_bool stm32_exec_fast = TRUE;
-std_bool stm32_fp_host_fast = TRUE;
 static uint8 mem_a[RAM_SIZE];
 static uint8 mem_b[RAM_SIZE];
 
-uint8 *memory_window_lookup(uint32 addr, uint32 size)
+uint8 *memory_window_lookup(TargetCoreType *core, uint32 addr, uint32 size)
 {
+	(void)core;
 	(void)addr;
 	(void)size;
 	return NULL;
 }
 
-uint8 *memory_window_code_lookup(uint32 addr, uint32 size)
+uint8 *memory_window_code_lookup(TargetCoreType *core, uint32 addr, uint32 size)
 {
+	(void)core;
 	(void)addr;
 	(void)size;
 	return NULL;
@@ -83,6 +82,7 @@ static void random_state(TargetCoreType *core)
 	uint32 i;
 
 	memset(core, 0, sizeof(*core));
+	core->context.fp_host_fast = TRUE;
 	for (i = 0U; i < 15U; i++) {
 		core->reg.r[i] = reg_value();
 	}
@@ -108,8 +108,10 @@ static void fill_memory(void)
 	memcpy(mem_b, mem_a, RAM_SIZE);
 }
 
-static void use_memory(uint8 *mem)
+static void use_memory(TargetCoreType *core, uint8 *mem)
 {
+	MemoryWindowType *memory_windows = core->context.memory_windows;
+
 	memory_windows[0].start = RAM_BASE;
 	memory_windows[0].size = RAM_SIZE;
 	memory_windows[0].data = mem;
@@ -121,7 +123,7 @@ static void compare(const char *what, uint32 insn, Std_ReturnType ea, Std_Return
 	const TargetCoreType *a, const TargetCoreType *b)
 {
 	checks++;
-	if ((ea != eb) || (memcmp(a, b, sizeof(*a)) != 0) || (memcmp(mem_a, mem_b, RAM_SIZE) != 0)) {
+	if ((ea != eb) || (memcmp(a, b, offsetof(TargetCoreType, context)) != 0) || (memcmp(mem_a, mem_b, RAM_SIZE) != 0)) {
 		failures++;
 		if (failures <= 20) {
 			printf("FAIL %s insn %08x: err %d/%d pc %08x/%08x next %08x/%08x apsr %08x/%08x mem %s\n",
@@ -141,9 +143,9 @@ static void run16(uint16 insn)
 
 	random_state(&a);
 	memcpy(&b, &a, sizeof(a));
-	use_memory(mem_a);
+	use_memory(&a, mem_a);
 	ea = thumb_executor16(insn)(&a, insn);
-	use_memory(mem_b);
+	use_memory(&b, mem_b);
 	eb = thumb_fast_executor16(insn)(&b, insn);
 	compare(t32_decode16_names[t32_decode16(insn)], insn, ea, eb, &a, &b);
 }
@@ -158,9 +160,9 @@ static void run32(uint32 insn)
 	random_state(&a);
 	a.reg.next_pc = a.reg.pc + 4U;
 	memcpy(&b, &a, sizeof(a));
-	use_memory(mem_a);
+	use_memory(&a, mem_a);
 	ea = thumb_executor32(insn)(&a, insn);
-	use_memory(mem_b);
+	use_memory(&b, mem_b);
 	eb = thumb_fast_executor32(insn)(&b, insn);
 	compare(t32_decode32_names[t32_decode32(insn)], insn, ea, eb, &a, &b);
 }

@@ -12,71 +12,75 @@
 #include "arm_m_scs_device.h"
 #include "arm_m_dwt.h"
 #include "device.h"
+#include <stddef.h>
 #include "cpu.h"
-#include "cpuemu_ops.h"
 #include "arm_common/arm_m_scs.h"
 
 #define STM32_SYSTICK_EXTERNAL_DIVIDER	8U
 
-uint8 arm_m_scs_data[ARM_M_SCS_DEVICE_SIZE];
-
-static uint64 last_clock;
-static uint64 remainder;
-static uint32 demcr;
+static Stm32DeviceState *device_of(MpuAddressRegionType *region)
+{
+	return (Stm32DeviceState *)(region->data - offsetof(Stm32DeviceState, scs_data));
+}
 
 #define DEMCR_OFFSET	0xDFCU
 #define DEMCR_TRCENA	(1U << 24)
 
-static TargetCoreType *scs_core(void)
+static uint32 systick_divider(const ArmMSysTickType *systick)
 {
-	return &virtual_cpu.cores[0].core;
-}
-
-static uint32 systick_divider(const TargetCoreType *core)
-{
-	return ((core->systick.csr & ARM_M_SYST_CLKSOURCE) != 0U) ? 1U : STM32_SYSTICK_EXTERNAL_DIVIDER;
+	return ((systick->csr & ARM_M_SYST_CLKSOURCE) != 0U) ? 1U : STM32_SYSTICK_EXTERNAL_DIVIDER;
 }
 
 /* SysTick up to the given clock. */
-static void advance_to(uint64 clock)
+static void advance_to(Stm32DeviceState *device, TargetCoreType *core, uint64 clock)
 {
-	TargetCoreType *core = scs_core();
 	uint64 elapsed;
-	uint32 divider = systick_divider(core);
+	uint32 divider = systick_divider(&core->systick);
 
-	if (clock <= last_clock) {
+	if (clock <= device->systick_last_clock) {
 		return;
 	}
-	elapsed = (clock - last_clock) + remainder;
-	last_clock = clock;
+	elapsed = (clock - device->systick_last_clock) + device->systick_remainder;
+	device->systick_last_clock = clock;
 	ArmMSysTickClock(&core->m, &core->systick, elapsed / divider);
-	remainder = elapsed % divider;
+	device->systick_remainder = elapsed % divider;
 }
 
-void arm_m_scs_reset(void)
+void arm_m_scs_reset(Stm32DeviceState *device)
 {
-	last_clock = 0U;
-	remainder = 0U;
-	demcr = 0U;
+	device->systick_last_clock = 0U;
+	device->systick_remainder = 0U;
+	device->demcr = 0U;
 }
 
-std_bool arm_m_scs_trace_enabled(void)
+std_bool arm_m_scs_trace_enabled(Stm32DeviceState *device)
 {
-	return (demcr & DEMCR_TRCENA) != 0U;
+	return (device->demcr & DEMCR_TRCENA) != 0U;
 }
 
-void arm_m_scs_tick(DeviceClockType *clock)
+uint32 arm_m_scs_snapshot(Stm32DeviceState *device, uint64 clock, ArmMStateType *m, ArmMSysTickType *systick)
 {
-	TargetCoreType *core = scs_core();
+	/* An MMIO read of CSR would clear COUNTFLAG. */
+	if (clock > device->systick_last_clock) {
+		uint64 elapsed = (clock - device->systick_last_clock) + device->systick_remainder;
+
+		ArmMSysTickClock(m, systick, elapsed / systick_divider(systick));
+	}
+	return device->demcr;
+}
+
+void arm_m_scs_tick(Stm32DeviceState *device, DeviceClockType *clock)
+{
+	TargetCoreType *core = device->core;
 	uint64 ticks;
 	uint64 until;
 
-	advance_to(clock->clock);
+	advance_to(device, core, clock->clock);
 	ticks = ArmMSysTickTicksToInterrupt(&core->systick);
 	if (ticks == 0U) {
 		return;
 	}
-	until = (ticks * systick_divider(core)) - remainder;
+	until = (ticks * systick_divider(&core->systick)) - device->systick_remainder;
 	if (until < clock->min_intr_interval) {
 		clock->min_intr_interval = (until == 0U) ? 1U : until;
 	}
@@ -89,15 +93,16 @@ static uint32 offset_of(MpuAddressRegionType *r, AthrillAddrType a)
 
 static uint32 read_register(MpuAddressRegionType *r, AthrillAddrType a, uint32 size)
 {
-	TargetCoreType *core = scs_core();
+	Stm32DeviceState *device = device_of(r);
+	TargetCoreType *core = device->core;
 	uint32 offset = offset_of(r, a);
 	uint32 value;
 
-	advance_to(cpuemu_get_clock());
+	advance_to(device, core, *device->clock);
 	if ((offset & ~3U) == DEMCR_OFFSET) {
 		uint32 mask = (size >= 4U) ? 0xFFFFFFFFU : ((1U << (8U * size)) - 1U);
 
-		return (demcr >> (8U * (offset & 3U))) & mask;
+		return (device->demcr >> (8U * (offset & 3U))) & mask;
 	}
 	value = ArmMScsRead(&core->m, &core->systick, &core->scs, offset, size);
 	ArmMScsReadSideEffects(&core->systick, offset);
@@ -106,16 +111,18 @@ static uint32 read_register(MpuAddressRegionType *r, AthrillAddrType a, uint32 s
 
 static void write_register(MpuAddressRegionType *r, AthrillAddrType a, uint32 size, uint32 value)
 {
-	TargetCoreType *core = scs_core();
+	Stm32DeviceState *device = device_of(r);
+	TargetCoreType *core = device->core;
 	uint32 offset = offset_of(r, a);
 
-	advance_to(cpuemu_get_clock());
+	device->accessed = TRUE;
+	advance_to(device, core, *device->clock);
 	if ((offset & ~3U) == DEMCR_OFFSET) {
 		uint32 bytes = (size >= 4U) ? 0xFFFFFFFFU : ((1U << (8U * size)) - 1U);
 		uint32 mask = bytes << (8U * (offset & 3U));
 
-		arm_m_dwt_trace_changed();
-		demcr = ((demcr & ~mask) | ((value << (8U * (offset & 3U))) & mask)) & DEMCR_TRCENA;
+		arm_m_dwt_trace_changed(device);
+		device->demcr = ((device->demcr & ~mask) | ((value << (8U * (offset & 3U))) & mask)) & DEMCR_TRCENA;
 		return;
 	}
 	ArmMScsWrite(core, &core->m, &core->systick, &core->scs, offset, size, value);
@@ -145,7 +152,6 @@ static Std_ReturnType get32(MpuAddressRegionType *r, CoreIdType c, AthrillAddrTy
 static Std_ReturnType put8(MpuAddressRegionType *r, CoreIdType c, AthrillAddrType a, uint8 d)
 {
 	(void)c;
-	stm32_device_accessed = TRUE;
 	write_register(r, a, 1U, d);
 	return STD_E_OK;
 }
@@ -153,7 +159,6 @@ static Std_ReturnType put8(MpuAddressRegionType *r, CoreIdType c, AthrillAddrTyp
 static Std_ReturnType put16(MpuAddressRegionType *r, CoreIdType c, AthrillAddrType a, uint16 d)
 {
 	(void)c;
-	stm32_device_accessed = TRUE;
 	write_register(r, a, 2U, d);
 	return STD_E_OK;
 }
@@ -161,7 +166,6 @@ static Std_ReturnType put16(MpuAddressRegionType *r, CoreIdType c, AthrillAddrTy
 static Std_ReturnType put32(MpuAddressRegionType *r, CoreIdType c, AthrillAddrType a, uint32 d)
 {
 	(void)c;
-	stm32_device_accessed = TRUE;
 	write_register(r, a, 4U, d);
 	return STD_E_OK;
 }

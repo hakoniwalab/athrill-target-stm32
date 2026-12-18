@@ -1,4 +1,5 @@
-#include "athrill_host_function_internal.h"
+#include "athrill_host_function_state.h"
+#include "athrill_machine_program.h"
 #include "cpu.h"
 #include "cpuemu_ops.h"
 #include "mpu_ops.h"
@@ -14,7 +15,24 @@
 #define RAM_BASE 0x20000000U
 #define DEVICE_BASE 0x40000000U
 
-CpuType virtual_cpu;
+ATHRILL_CPU_DEFINITION
+#ifdef ATHRILL_ENABLE_MULTI_INSTANCE
+static CpuType test_cpu;
+
+CpuType *athrill_current_cpu(void)
+{
+	return &test_cpu;
+}
+#endif
+
+static HostFunctionState host_functions;
+static const MachineProgram program = { .host_functions = &host_functions };
+
+const MachineProgram *athrill_current_program(void)
+{
+	return &program;
+}
+
 static uint8 ram[256];
 static uint32 invalidations;
 
@@ -41,8 +59,9 @@ Std_ReturnType cpuemu_get_devcfg_string_pair_at(const char *key, uint32 occurren
 	return STD_E_OK;
 }
 
-int symbol_get_func(char *name, uint32 length, AthrillAddrType *address, uint32 *size)
+int symbol_get_func_from(SymbolState *symbols, char *name, uint32 length, AthrillAddrType *address, uint32 *size)
 {
+	(void)symbols;
 	(void)length;
 	*size = 2U;
 	if (strcmp(name, "sum_guest") == 0) {
@@ -69,8 +88,9 @@ Std_ReturnType mpu_get_host_memory(CoreIdType core_id, AthrillAddrType address,
 	return STD_E_OK;
 }
 
-void thumb_invalidate_code(AthrillAddrType address, uint32 size)
+void thumb_invalidate_code(TargetCoreType *core, AthrillAddrType address, uint32 size)
 {
+	(void)core;
 	(void)address;
 	(void)size;
 	invalidations++;
@@ -91,12 +111,13 @@ int main(void)
 
 	virtual_cpu.core_id_num = 1U;
 	core->core_id = 0U;
+	core->context.host_functions = program.host_functions;
 	stm32_host_function_init();
 	if (athrill_host_function_init() != STD_E_OK) {
 		return fail("initialisation");
 	}
 	sum = athrill_host_function_find(0x1000U);
-	device = athrill_host_function_find(0x2001U);
+	device = athrill_host_function_find_from(core->context.host_functions, 0x2001U);
 	if ((sum < 0) || (device < 0)) {
 		return fail("entry lookup and Thumb canonicalisation");
 	}
@@ -115,7 +136,7 @@ int main(void)
 
 	core->reg.r[0] = 77U;
 	core->reg.next_pc = 0x2002U;
-	if (athrill_host_function_invoke(0U, device)) {
+	if (athrill_host_function_invoke_from(core->context.host_functions, 0U, device)) {
 		return fail("device write must refuse");
 	}
 	if ((core->reg.r[0] != 77U) || (core->reg.next_pc != 0x2002U)

@@ -43,6 +43,10 @@ if(ATHRILL_ENABLE_GDB_RSP AND NOT UNIX)
 endif()
 unset(_stm32_gdb_rsp_default)
 unset(_stm32_gdb_rsp_api)
+# The STM32 device tree provides the console input hooks.
+set(ATHRILL_TARGET_HAS_CONSOLE_INPUT ON)
+set(ATHRILL_TARGET_HAS_INITIAL_MPU_MAP ON)
+set(ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE ON)
 include("${ATHRILL_SOURCE_DIR}/cmake/AthrillCore.cmake")
 add_subdirectory(examples/host-functions)
 set(ATHRILL_TARGET_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -139,6 +143,7 @@ endif()
 
 set(DEVICE_SOURCES ${ATHRILL_DEVICE_COMMON_SOURCES} ${ATHRILL_DEVICE_THREAD_SOURCES}
   src/device/device.c
+  src/device/state_hash.c
   src/device/peripheral/arm_m_scs_device.c
   src/device/peripheral/arm_m_dwt.c
   src/device/target_host.c
@@ -155,7 +160,7 @@ endif()
 add_library(athrill_stm32_device STATIC ${DEVICE_SOURCES})
 target_include_directories(athrill_stm32_device PRIVATE
   "${ATHRILL_SRC_DIR}/device/peripheral/target" "${ATHRILL_SRC_DIR}/device/peripheral/serial/fifo"
-  "${ATHRILL_APL_DIR}/include")
+  "${ATHRILL_APL_DIR}/include" "${ATHRILL_DEVICE_DIR}/src")
 stm32_target(athrill_stm32_device)
 target_link_libraries(athrill_stm32_device PRIVATE athrill_device)
 
@@ -175,8 +180,9 @@ stm32_target(athrill_std)
 
 add_executable(athrill3 "${ATHRILL_MAIN_ENTRY_SOURCE}")
 stm32_target(athrill3)
-target_link_libraries(athrill3 PRIVATE athrill_main athrill_cui athrill_stm32_cpu
+set(STM32_EXECUTABLE_LIBRARIES athrill_main athrill_cui athrill_stm32_cpu
   athrill_stm32_device athrill_bus athrill_loader athrill_mpu athrill_std athrill_stm32_config)
+target_link_libraries(athrill3 PRIVATE ${STM32_EXECUTABLE_LIBRARIES})
 if(ATHRILL_HAKONIWA_RPATH)
   set_target_properties(athrill3 PROPERTIES BUILD_RPATH "${ATHRILL_HAKONIWA_RPATH}" INSTALL_RPATH "${ATHRILL_HAKONIWA_RPATH}")
 endif()
@@ -242,15 +248,43 @@ if(BUILD_TESTING)
   # is an athrill-device model built from a Devicetree, so they run with the
   # Pixhawk 4 board (F7, USART3 enabled); nothing else of the board is used.
   set(STM32_TEST_DTB "${ATHRILL_DEVICE_DIR}/boards/pixhawk4/pixhawk4.dtb")
-  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/test/hello/device_config.txt" _hello_config)
+  set(STM32_TEST_HELLO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/test/hello")
+  file(READ "${STM32_TEST_HELLO_DIR}/device_config.txt" _hello_config)
   file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/test-hello-config.txt"
     "${_hello_config}DEVICE_CONFIG_DEVICE_TREE ${STM32_TEST_DTB}\n")
   # Bare-metal hello world (test/hello, prebuilt ELF from the Docker toolchain).
   add_test(NAME hello-usart3
-    COMMAND athrill3 -c1 -m "${CMAKE_CURRENT_SOURCE_DIR}/test/hello/memory.txt"
+    COMMAND athrill3 -c1 -m "${STM32_TEST_HELLO_DIR}/memory.txt"
             -d "${CMAKE_CURRENT_BINARY_DIR}/test-hello-config.txt"
-            -t 100000 "${CMAKE_CURRENT_SOURCE_DIR}/test/hello/hello.elf")
+            -t 100000 "${STM32_TEST_HELLO_DIR}/hello.elf")
   set_tests_properties(hello-usart3 PROPERTIES PASS_REGULAR_EXPRESSION "Hello, Athrill STM32!")
+  add_executable(test_machine_single_instance test/machine/test_machine_single_instance.cpp)
+  stm32_target(test_machine_single_instance)
+  # The loader takes its debug information reader from athrill_cui, which comes before it, and GNU ld
+  # reads static libraries once, in order (athrill3 already takes those objects through its command
+  # line code): these programs let it go through the libraries again.
+  if(APPLE OR MSVC)
+    set(STM32_MACHINE_TEST_LIBRARIES ${STM32_EXECUTABLE_LIBRARIES})
+  else()
+    set(STM32_MACHINE_TEST_LIBRARIES -Wl,--start-group ${STM32_EXECUTABLE_LIBRARIES} -Wl,--end-group)
+  endif()
+  target_link_libraries(test_machine_single_instance PRIVATE ${STM32_MACHINE_TEST_LIBRARIES})
+  if(ATHRILL_STM32_COVERAGE)
+    target_link_options(test_machine_single_instance PRIVATE -fprofile-instr-generate)
+  endif()
+  set(machine_test_args "${STM32_TEST_HELLO_DIR}/memory.txt"
+    "${CMAKE_CURRENT_BINARY_DIR}/test-hello-config.txt" "${STM32_TEST_HELLO_DIR}/hello.elf")
+  add_test(NAME machine-single-instance COMMAND test_machine_single_instance race ${machine_test_args})
+  add_test(NAME machine-single-instance-missing-memory COMMAND test_machine_single_instance missing-memory ${machine_test_args})
+  set_tests_properties(machine-single-instance machine-single-instance-missing-memory PROPERTIES TIMEOUT 30)
+  if(ATHRILL_ENABLE_MULTI_INSTANCE)
+    add_executable(test_machine_multi_instance test/machine/test_machine_multi_instance.cpp)
+    stm32_target(test_machine_multi_instance)
+    target_link_libraries(test_machine_multi_instance PRIVATE ${STM32_MACHINE_TEST_LIBRARIES})
+    if(ATHRILL_STM32_COVERAGE)
+      target_link_options(test_machine_multi_instance PRIVATE -fprofile-instr-generate)
+    endif()
+  endif()
   # The shell-script tests run with sh; on Windows the one from Git for Windows,
   # and without it those tests are not registered.
   set(STM32_TEST_SH sh)
@@ -276,6 +310,48 @@ if(BUILD_TESTING)
   # USART3 through the console UART model and the firmware echoes it.
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
+    if(ATHRILL_ENABLE_MULTI_INSTANCE)
+      if(ATHRILL_ENABLE_JIT)
+        set(_machine_jit --jit 1 --compare-interpreter)
+      else()
+        set(_machine_jit --jit 0)
+      endif()
+      add_test(NAME machine-multi-instance COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_multi_instance.py"
+        $<TARGET_FILE:test_machine_multi_instance> $<TARGET_FILE:athrill3>
+        "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}" ${_machine_jit})
+      find_program(STM32_TEST_ARM_GCC arm-none-eabi-gcc)
+      if(STM32_TEST_ARM_GCC)
+        set(_machine_variant --compiler "${STM32_TEST_ARM_GCC}")
+      else()
+        set(_machine_variant --second-dtb "${ATHRILL_DEVICE_DIR}/boards/nucleo-h743zi/nucleo-h743zi.dtb")
+      endif()
+      add_test(NAME machine-multi-instance-different COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_multi_instance.py"
+        $<TARGET_FILE:test_machine_multi_instance> $<TARGET_FILE:athrill3>
+        "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}" ${_machine_variant} ${_machine_jit})
+      add_test(NAME machine-multi-instance-survivor COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_multi_instance.py"
+        $<TARGET_FILE:test_machine_multi_instance> $<TARGET_FILE:athrill3>
+        "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}" ${_machine_variant} ${_machine_jit} --survivor --rounds 1)
+      if(ATHRILL_ENABLE_JIT)
+        add_test(NAME machine-multi-instance-invalidate COMMAND Python3::Interpreter
+          "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_multi_instance.py"
+          $<TARGET_FILE:test_machine_multi_instance> $<TARGET_FILE:athrill3>
+          "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}" ${_machine_variant} --survivor --invalidate --rounds 1)
+        add_test(NAME machine-multi-instance-mixed COMMAND Python3::Interpreter
+          "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_multi_instance.py"
+          $<TARGET_FILE:test_machine_multi_instance> $<TARGET_FILE:athrill3>
+          "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}" ${_machine_variant} --second-jit 0 --compare-interpreter)
+        set_tests_properties(machine-multi-instance-invalidate machine-multi-instance-mixed PROPERTIES TIMEOUT 330)
+      endif()
+      set_tests_properties(machine-multi-instance machine-multi-instance-different
+        machine-multi-instance-survivor PROPERTIES TIMEOUT 330)
+    endif()
+    add_test(NAME hello-state-hash
+      COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/test/hello/test_state_hash.py"
+              $<TARGET_FILE:athrill3> "${CMAKE_CURRENT_BINARY_DIR}/test-hello-config.txt")
+    set_tests_properties(hello-state-hash PROPERTIES TIMEOUT 30)
     add_test(NAME ardupilot-dos-oracle
       COMMAND Python3::Interpreter -I
               "${CMAKE_CURRENT_SOURCE_DIR}/test/ardupilot/test_dos_oracle.py")
