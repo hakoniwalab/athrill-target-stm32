@@ -89,7 +89,9 @@ int main(int argc, char *argv[])
 	}
 
 	char missing_memory[] = "missing-memory.txt";
-	CmdOptionType missing_files = *options;
+	// Not on the stack: the options hold a 10 MB line buffer, more than the default stack on Linux.
+	static CmdOptionType missing_files;
+	missing_files = *options;
 	missing_files.memfilepath = missing_memory;
 	if (std::strcmp(argv[1], "missing-memory") == 0) {
 		MachineError error;
