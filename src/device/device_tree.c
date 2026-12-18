@@ -23,6 +23,7 @@
 #include "cpuemu_ops.h"
 #include "device.h"
 #include "mpu.h"
+#include "shared_library.h"
 #include "std_errno.h"
 #include "target_console_input.h"
 #include "target_cpu.h"
@@ -126,6 +127,38 @@ static int collect_plugins(Stm32DeviceState *device, AthrillDevicePluginPath plu
 	}
 	return (int)i;
 }
+
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+int target_machine_validate_config(void *machine, void *process_state_plugin)
+{
+	char *value;
+	uint32 address;
+	const AthrillDevicePlugin *plugin = athrill_shared_library_symbol(
+		process_state_plugin, "athrill_device_plugin_v1", NULL, 0);
+	const std_bool inproc_sensor = plugin != NULL &&
+		plugin->magic == ATHRILL_DEVICE_PLUGIN_MAGIC &&
+		plugin->plugin_name != NULL && strcmp(plugin->plugin_name, "hakoniwa-sensor-device") == 0;
+	const std_bool has_aircraft = athrill_machine_get_devcfg_string(machine,
+		"HAKO_AIRCRAFT_CONFIG_PATH", &value, FALSE) == STD_E_OK;
+	if (has_aircraft && !inproc_sensor) {
+		fprintf(stderr, "ERROR: HAKO_AIRCRAFT_CONFIG_PATH is unavailable for multiple machines\n");
+		return -1;
+	}
+	// The in-process sensor ignores the PDU asset settings when an aircraft path is present.
+	if (!(has_aircraft && inproc_sensor) && athrill_machine_get_devcfg_string(machine,
+		"HAKO_SENSOR_DEVICE_ASSET", &value, FALSE) == STD_E_OK) {
+		fprintf(stderr, "ERROR: HAKO_SENSOR_DEVICE_ASSET is unavailable for multiple machines\n");
+		return -1;
+	}
+	if (athrill_machine_get_devcfg_string(machine, "DEVICE_CONFIG_STM32_SENSOR_DEVICE", &value, FALSE) == STD_E_OK ||
+	    athrill_machine_get_devcfg_value_hex(machine, "DEVICE_CONFIG_STM32_SENSOR_DEVICE", &address) == STD_E_OK ||
+	    athrill_machine_get_devcfg_value(machine, "DEVICE_CONFIG_STM32_SENSOR_DEVICE", &address) == STD_E_OK) {
+		fprintf(stderr, "ERROR: DEVICE_CONFIG_STM32_SENSOR_DEVICE is unavailable for multiple machines\n");
+		return -1;
+	}
+	return 0;
+}
+#endif
 
 void stm32_device_fail(Stm32DeviceState *device)
 {
@@ -234,6 +267,11 @@ void stm32_device_tree_tick(Stm32DeviceState *device, DeviceClockType *clock)
 		return;
 	}
 	if (athrill_device_tick(device->runtime, clock->clock, &result) != 0) {
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+		if (athrill_machine_stop_requested(device->machine)) {
+			return;
+		}
+#endif
 		printf("ERROR: device tree tick failed\n");
 		stm32_device_fail(device);
 		return;
@@ -249,6 +287,11 @@ void stm32_device_tree_tick(Stm32DeviceState *device, DeviceClockType *clock)
 std_bool stm32_device_tree_reset(Stm32DeviceState *device)
 {
 	return (device->runtime == NULL || athrill_device_reset(device->runtime) == 0) ? TRUE : FALSE;
+}
+
+void stm32_device_tree_finish(Stm32DeviceState *device)
+{
+	athrill_device_finish(device->runtime);
 }
 
 void stm32_device_tree_destroy(Stm32DeviceState *device)

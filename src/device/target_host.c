@@ -296,6 +296,22 @@ static sint32 lookup_host_value(Stm32DeviceState *device, const char *key, const
 	if (key == NULL || value == NULL) {
 		return -1;
 	}
+	if (strcmp(key, ATHRILL_DEVICE_INDEPENDENT_HOST_VALUE) == 0) {
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+		*value = athrill_machine_is_process(device->machine) ? "0" : "1";
+#else
+		*value = "0";
+#endif
+		return 0;
+	}
+	if (strcmp(key, ATHRILL_DEVICE_STOP_REQUESTED_HOST_VALUE) == 0) {
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+		*value = athrill_machine_stop_requested(device->machine) ? "1" : "0";
+#else
+		*value = "0";
+#endif
+		return 0;
+	}
 	if (strcmp(key, ATHRILL_DEVICE_MACHINE_INDEX_HOST_VALUE) == 0) {
 		*value = device->machine_index;
 		return 0;

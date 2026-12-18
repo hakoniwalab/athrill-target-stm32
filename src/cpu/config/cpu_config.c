@@ -10,6 +10,7 @@
 #include "arm_common/arm_m_exception.h"
 #include "symbol_ops.h"
 #include "device.h"
+#include "device_tree.h"
 #include "thumb_exec.h"
 #include "athrill_idle_spin_halt.h"
 #include "state_hash.h"
@@ -228,6 +229,7 @@ void target_machine_finish(void)
 	thumb_jit_finish(&virtual_cpu.cores[0].core);
 #endif
 	print_final_state_to(athrill_machine_diagnostics(athrill_current_thread_machine()), FALSE);
+	stm32_device_tree_finish(&virtual_cpu.target_state.device);
 }
 
 void target_machine_destroy(void)

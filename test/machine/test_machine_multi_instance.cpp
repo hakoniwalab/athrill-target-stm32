@@ -74,14 +74,21 @@ static std::string normalize_diagnostics(std::string state)
 	return state;
 }
 
+struct FileCloser {
+	void operator()(FILE *stream) const
+	{
+		std::fclose(stream);
+	}
+};
+
 struct Execution {
-	std::unique_ptr<FILE, decltype(&std::fclose)> console{nullptr, std::fclose};
-	std::unique_ptr<FILE, decltype(&std::fclose)> state{nullptr, std::fclose};
+	std::unique_ptr<FILE, FileCloser> console;
+	std::unique_ptr<FILE, FileCloser> state;
 	AthrillMachine::Handle machine;
 
 	Execution(Fixture &fixture, uint32 index, char **output = nullptr)
-		: console(output ? std::fopen(output[0], "wb") : std::tmpfile(), std::fclose),
-		  state(output ? std::fopen(output[1], "wb") : std::tmpfile(), std::fclose)
+		: console(output ? std::fopen(output[0], "wb") : std::tmpfile()),
+		  state(output ? std::fopen(output[1], "wb") : std::tmpfile())
 	{
 		require(console && state, "open output streams");
 		MachineError error;
@@ -105,6 +112,11 @@ struct Execution {
 
 int main(int argc, char **argv)
 {
+	if (argc == 8 && std::strcmp(argv[1], "--run") == 0) {
+		Fixture fixture(argv + 2, std::strtoull(argv[7], nullptr, 10), false);
+		Execution execution(fixture, 0, argv + 5);
+		return execution.machine->run();
+	}
 	const bool run_only = argc == 14 && std::strcmp(argv[1], "--run") == 0;
 	const bool invalidate = argc == 15 && std::strcmp(argv[14], "--invalidate") == 0;
 	if (argc != 14 && !invalidate) {
