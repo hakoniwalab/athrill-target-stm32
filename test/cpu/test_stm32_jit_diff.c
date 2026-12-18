@@ -175,8 +175,19 @@ Std_ReturnType cpuemu_get_devcfg_value(const char *key, uint32 *value)
 	(void)value;
 	return STD_E_NOENT;
 }
-int athrill_host_function_find(AthrillAddrType address) { (void)address; return -1; }
-std_bool athrill_host_function_invoke(CoreIdType id, int function_id) { (void)id; (void)function_id; return FALSE; }
+int athrill_host_function_find_from(const struct HostFunctionState *state, AthrillAddrType address)
+{
+	(void)state;
+	(void)address;
+	return -1;
+}
+std_bool athrill_host_function_invoke_from(struct HostFunctionState *state, CoreIdType id, int function_id)
+{
+	(void)state;
+	(void)id;
+	(void)function_id;
+	return FALSE;
+}
 AthrillAddrType athrill_idle_spin_halt_idle_pc(void) { return 0U; }
 void cpu_trace_pc_record(TargetCoreType *core, uint32 pc) { (void)core; (void)pc; }
 

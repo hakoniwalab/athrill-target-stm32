@@ -151,9 +151,9 @@ static Std_ReturnType guest_execute32(TargetCoreType *core, uint32 insn)
 
 static Std_ReturnType host_execute16(TargetCoreType *core, uint16 insn)
 {
-	int id = athrill_host_function_find(core->reg.pc);
+	int id = athrill_host_function_find_from(core->context.host_functions, core->reg.pc);
 
-	if ((id >= 0) && athrill_host_function_invoke(core->core_id, id)) {
+	if ((id >= 0) && athrill_host_function_invoke_from(core->context.host_functions, core->core_id, id)) {
 		return STD_E_OK;
 	}
 	return guest_execute16(core, insn);
@@ -161,9 +161,9 @@ static Std_ReturnType host_execute16(TargetCoreType *core, uint16 insn)
 
 static Std_ReturnType host_execute32(TargetCoreType *core, uint32 insn)
 {
-	int id = athrill_host_function_find(core->reg.pc);
+	int id = athrill_host_function_find_from(core->context.host_functions, core->reg.pc);
 
-	if ((id >= 0) && athrill_host_function_invoke(core->core_id, id)) {
+	if ((id >= 0) && athrill_host_function_invoke_from(core->context.host_functions, core->core_id, id)) {
 		return STD_E_OK;
 	}
 	return guest_execute32(core, insn);
@@ -197,7 +197,7 @@ COLD_PATH static const ThumbDecodedType *decode_into(TargetCoreType *core, Thumb
 		if (e->exec16 == NULL) {
 			e->exec16 = undefined16;
 		}
-		if (athrill_host_function_find(pc) >= 0) {
+		if (athrill_host_function_find_from(core->context.host_functions, pc) >= 0) {
 			e->exec16 = host_execute16;
 		}
 		e->exec32 = NULL;
@@ -220,7 +220,7 @@ COLD_PATH static const ThumbDecodedType *decode_into(TargetCoreType *core, Thumb
 	if (e->exec32 == NULL) {
 		e->exec32 = undefined32;
 	}
-	if (athrill_host_function_find(pc) >= 0) {
+	if (athrill_host_function_find_from(core->context.host_functions, pc) >= 0) {
 		e->exec32 = host_execute32;
 	}
 	return e;

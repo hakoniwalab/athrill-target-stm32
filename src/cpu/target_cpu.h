@@ -31,6 +31,7 @@ typedef struct {
 struct MpuAddressMap;
 struct ThumbDecoded;
 struct TargetCpuState;
+struct HostFunctionState;
 
 typedef struct {
 	uint32 start;
@@ -49,6 +50,7 @@ typedef struct {
 	std_bool exec_fast;
 	std_bool fp_host_fast;
 	struct TargetCpuState *trace;
+	struct HostFunctionState *host_functions;
 } Stm32CoreContext;
 
 typedef struct TargetCoreTypeTag {

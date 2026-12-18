@@ -1,3 +1,4 @@
+#include "athrill_machine_program.h"
 #include "cpu.h"
 #include "bus.h"
 #include "std_cpu_ops.h"
@@ -226,6 +227,7 @@ static std_bool read_mode(const char *key)
 
 void cpu_init(void)
 {
+	struct HostFunctionState *host_functions = athrill_current_program()->host_functions;
 	CpuType *cpu = &virtual_cpu;
 	TargetCpuStateType *state = &cpu->target_state;
 	const MpuAddressMapType *mpu = &mpu_address_map;
@@ -262,6 +264,7 @@ void cpu_init(void)
 
 		core->core_id = i;
 		core->context.halt = &cpu->halt;
+		core->context.host_functions = host_functions;
 		core->context.mpu = mpu;
 		core->context.fp_host_fast = fp_host_fast;
 		core->context.exec_fast = exec_fast;
