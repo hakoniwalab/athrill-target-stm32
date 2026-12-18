@@ -316,7 +316,7 @@ if(BUILD_TESTING)
       else()
         set(_machine_jit --jit 0)
       endif()
-      add_test(NAME machine-multi-instance COMMAND Python3::Interpreter
+      add_test(NAME machine-multi-instance COMMAND Python3::Interpreter -B
         "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_multi_instance.py"
         $<TARGET_FILE:test_machine_multi_instance> $<TARGET_FILE:athrill3>
         "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}" ${_machine_jit})
@@ -326,20 +326,20 @@ if(BUILD_TESTING)
       else()
         set(_machine_variant --second-dtb "${ATHRILL_DEVICE_DIR}/boards/nucleo-h743zi/nucleo-h743zi.dtb")
       endif()
-      add_test(NAME machine-multi-instance-different COMMAND Python3::Interpreter
+      add_test(NAME machine-multi-instance-different COMMAND Python3::Interpreter -B
         "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_multi_instance.py"
         $<TARGET_FILE:test_machine_multi_instance> $<TARGET_FILE:athrill3>
         "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}" ${_machine_variant} ${_machine_jit})
-      add_test(NAME machine-multi-instance-survivor COMMAND Python3::Interpreter
+      add_test(NAME machine-multi-instance-survivor COMMAND Python3::Interpreter -B
         "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_multi_instance.py"
         $<TARGET_FILE:test_machine_multi_instance> $<TARGET_FILE:athrill3>
         "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}" ${_machine_variant} ${_machine_jit} --survivor --rounds 1)
       if(ATHRILL_ENABLE_JIT)
-        add_test(NAME machine-multi-instance-invalidate COMMAND Python3::Interpreter
+        add_test(NAME machine-multi-instance-invalidate COMMAND Python3::Interpreter -B
           "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_multi_instance.py"
           $<TARGET_FILE:test_machine_multi_instance> $<TARGET_FILE:athrill3>
           "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}" ${_machine_variant} --survivor --invalidate --rounds 1)
-        add_test(NAME machine-multi-instance-mixed COMMAND Python3::Interpreter
+        add_test(NAME machine-multi-instance-mixed COMMAND Python3::Interpreter -B
           "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_multi_instance.py"
           $<TARGET_FILE:test_machine_multi_instance> $<TARGET_FILE:athrill3>
           "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}" ${_machine_variant} --second-jit 0 --compare-interpreter)
@@ -347,6 +347,31 @@ if(BUILD_TESTING)
       endif()
       set_tests_properties(machine-multi-instance machine-multi-instance-different
         machine-multi-instance-survivor PROPERTIES TIMEOUT 330)
+      if(ATHRILL_ENABLE_JIT)
+        set(_machine_cli_jit 1)
+      else()
+        set(_machine_cli_jit 0)
+      endif()
+      set(_machine_cli_compiler)
+      if(STM32_TEST_ARM_GCC)
+        set(_machine_cli_compiler --compiler "${STM32_TEST_ARM_GCC}")
+      endif()
+      set(_machine_cli_cases A B C D)
+      if(NOT WIN32)
+        list(APPEND _machine_cli_cases E)
+      endif()
+      foreach(case IN LISTS _machine_cli_cases)
+        add_test(NAME machine-cli-${case} COMMAND Python3::Interpreter -B
+          "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_cli.py"
+          ${case} $<TARGET_FILE:athrill3> "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}"
+          --program $<TARGET_FILE:test_machine_multi_instance> --jit ${_machine_cli_jit} ${_machine_cli_compiler})
+        set_tests_properties(machine-cli-${case} PROPERTIES TIMEOUT 180)
+      endforeach()
+    else()
+      add_test(NAME machine-cli-F COMMAND Python3::Interpreter -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_cli.py"
+        F $<TARGET_FILE:athrill3> "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}")
+      set_tests_properties(machine-cli-F PROPERTIES TIMEOUT 30)
     endif()
     add_test(NAME hello-state-hash
       COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/test/hello/test_state_hash.py"
