@@ -19,7 +19,7 @@ static uint8 *append_u32(uint8 *out, uint32 value)
 	return out;
 }
 
-static uint8 *encode_core(uint8 *out, const TargetCoreType *core, uint64 clock)
+static uint8 *encode_core(uint8 *out, const TargetCoreType *core, Stm32DeviceState *device, uint64 clock)
 {
 	ArmMStateType m = core->m;
 	ArmMSysTickType systick = core->systick;
@@ -30,8 +30,8 @@ static uint8 *encode_core(uint8 *out, const TargetCoreType *core, uint64 clock)
 
 	/* The STM32 maps SysTick, CoreDebug and DWT to core 0. */
 	if (core->core_id == 0U) {
-		demcr = arm_m_scs_snapshot(clock, &m, &systick);
-		arm_m_dwt_snapshot(clock, &dwt_ctrl, &dwt_cyccnt);
+		demcr = arm_m_scs_snapshot(device, clock, &m, &systick);
+		arm_m_dwt_snapshot(device, clock, &dwt_ctrl, &dwt_cyccnt);
 	}
 
 	/* R13 is represented by both SP banks. R15 uses the architectural PC. */
@@ -108,8 +108,9 @@ void stm32_print_state_hash(uint64 clock)
 	char hex[65];
 	CoreIdType id;
 
+	CpuType *cpu = &virtual_cpu;
 	for (id = 0; id < cpu_config_get_core_id_num(); id++) {
-		end = encode_core(end, &virtual_cpu.cores[id].core, clock);
+		end = encode_core(end, &cpu->cores[id].core, &cpu->target_state.device, clock);
 	}
 	sha256_hex(registers, (size_t)(end - registers), hex);
 	fprintf(stderr, "STATE clock=%llu registers=%s\n", (unsigned long long)clock, hex);

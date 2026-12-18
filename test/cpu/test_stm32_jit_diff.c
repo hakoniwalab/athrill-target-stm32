@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include "target_cpu.h"
+#include "device.h"
 #include "memory_window.h"
 #include "arm_common/arm_m_exception.h"
 #include "std_errno.h"
@@ -16,7 +17,12 @@
 #define RAM_SIZE 0x1000U
 #define DEVICE_ADDR 0x40000000U
 
-std_bool stm32_device_accessed;
+#ifdef ATHRILL_ENABLE_MULTI_INSTANCE
+static Stm32DeviceState test_device;
+#else
+CpuType virtual_cpu;
+#define test_device virtual_cpu.target_state.device
+#endif
 static const AthrillIdleSpinHaltState halt;
 /* Both runs use the same ROM; the interpreter warms the cache for the JIT. */
 static TargetCoreType cache_owner;
@@ -152,7 +158,7 @@ static Std_ReturnType memory_write(AthrillAddrType address, const void *data, ui
 	if ((address == DEVICE_ADDR) && (size == 4U)) {
 		memcpy(&device_value, data, 4U);
 		device_writes++;
-		stm32_device_accessed = TRUE;
+		test_device.accessed = TRUE;
 		return STD_E_OK;
 	}
 	if (!holds(RAM_BASE, RAM_SIZE, (uint32)address, size)) {
@@ -236,6 +242,7 @@ static void init_core(TargetCoreType *core, uint32 pc)
 
 	memset(core, 0, sizeof(*core));
 	core->context.halt = &halt;
+	core->context.device = &test_device;
 	core->context.decode_cache = cache_owner.context.decode_cache;
 	core->context.exec_fast = TRUE;
 	core->context.fp_host_fast = TRUE;
@@ -288,7 +295,7 @@ static ThumbJitDiffStats run_pair(const char *name, const TargetCoreType *initia
 	thumb_invalidate_code(&cache_owner, ROM_BASE, ROM_SIZE);
 	thumb_jit_diff_set_enabled(FALSE);
 	active_ram = ram_a;
-	stm32_device_accessed = FALSE;
+	test_device.accessed = FALSE;
 	device_value = 0x13579BDFU;
 	device_writes = 0U;
 	device_clock = &ca;
@@ -297,7 +304,7 @@ static ThumbJitDiffStats run_pair(const char *name, const TargetCoreType *initia
 	dwa = device_writes;
 	thumb_jit_diff_set_enabled(TRUE);
 	active_ram = ram_b;
-	stm32_device_accessed = FALSE;
+	test_device.accessed = FALSE;
 	device_value = 0x13579BDFU;
 	device_writes = 0U;
 	device_clock = &cb;
@@ -1124,12 +1131,12 @@ static void persistent_call(PersistentPair *pair, const char *name, uint64 budge
 	uint64 xa = 0U, xb = 0U;
 
 	thumb_jit_diff_set_enabled(FALSE);
-	active_ram = ram_a; stm32_device_accessed = FALSE;
+	active_ram = ram_a; test_device.accessed = FALSE;
 	device_value = 0x13579BDFU; device_writes = 0U;
 	device_clock = &pair->ca;
 	ea = thumb_execute_run(&pair->a, budget, &pair->ca, &xa);
 	thumb_jit_diff_set_enabled(TRUE);
-	active_ram = ram_b; stm32_device_accessed = FALSE;
+	active_ram = ram_b; test_device.accessed = FALSE;
 	device_value = 0x13579BDFU; device_writes = 0U;
 	device_clock = &pair->cb;
 	eb = thumb_execute_run(&pair->b, budget, &pair->cb, &xb);

@@ -843,7 +843,7 @@ static std_bool thumb_jit_rom_word(TargetCoreType *core, uint32 address, uint32 
 	return TRUE;
 }
 
-static void thumb_jit_checks(AthrillJitBuilder *b, uint32 kind);
+static void thumb_jit_checks(AthrillJitBuilder *b, const TargetCoreType *core, uint32 kind);
 
 /* jumps to skip unless CurrentModeIsPrivileged() (Handler mode, or CONTROL.nPRIV 0) */
 static void thumb_jit_skip_unprivileged(AthrillJitBuilder *b, AthrillJitLabel *skip)
@@ -857,11 +857,11 @@ static void thumb_jit_skip_unprivileged(AthrillJitBuilder *b, AthrillJitLabel *s
 }
 
 /* after a native instruction that may change the execution priority: on at next, with the checks of a called one */
-static void thumb_jit_after_priority(AthrillJitBuilder *b, uint32 next)
+static void thumb_jit_after_priority(AthrillJitBuilder *b, const TargetCoreType *core, uint32 next)
 {
 	athrill_jit_mov(b, TJ_CORE(reg.pc, 4), athrill_jit_imm((sint64)next));
 	athrill_jit_mov(b, TJ_CORE(reg.next_pc, 4), athrill_jit_imm((sint64)next));
-	thumb_jit_checks(b, THUMB_JIT_OTHER);
+	thumb_jit_checks(b, core, THUMB_JIT_OTHER);
 }
 
 /* a conditional branch to target (taken when cond holds for APSR.NZCV): its taken exit added to taken */
@@ -1052,7 +1052,7 @@ static std_bool thumb_jit_native(TargetCoreType *core, AthrillJitBuilder *b, con
 					}
 				}
 				athrill_jit_label_place(b, skip);
-				thumb_jit_after_priority(b, pc + 4U);
+				thumb_jit_after_priority(b, core, pc + 4U);
 			}
 			return TRUE;
 		case T32_32_BL_i_T1:
@@ -1205,7 +1205,7 @@ static std_bool thumb_jit_native(TargetCoreType *core, AthrillJitBuilder *b, con
 			athrill_jit_mov(b, TJ_CORE(m.priority_check, 4), athrill_jit_imm(1));
 			athrill_jit_mov(b, TJ_CORE(m.primask, 4), athrill_jit_imm(disable ? 1 : 0));
 			athrill_jit_label_place(b, skip);
-			thumb_jit_after_priority(b, pc + 2U);
+			thumb_jit_after_priority(b, core, pc + 2U);
 		}
 		return TRUE;
 	case T32_16_CMP_r_T2:
@@ -1304,12 +1304,12 @@ static std_bool thumb_jit_native(TargetCoreType *core, AthrillJitBuilder *b, con
 }
 
 /* exit if C has something to do before the next instruction (after one of kind) */
-static void thumb_jit_checks(AthrillJitBuilder *b, uint32 kind)
+static void thumb_jit_checks(AthrillJitBuilder *b, const TargetCoreType *core, uint32 kind)
 {
 	if (kind == THUMB_JIT_PURE) {
 		return;
 	}
-	thumb_jit_exit_if_set(b, athrill_jit_abs(&stm32_device_accessed, 4));
+	thumb_jit_exit_if_set(b, athrill_jit_abs(&stm32_core_device(core)->accessed, 4));
 	thumb_jit_exit_if_set(b, TJ_CORE(m.pending_check, 4));
 	thumb_jit_priority_check(b);
 	if (kind == THUMB_JIT_MEMORY) {
@@ -1344,7 +1344,7 @@ static std_bool thumb_jit_is_unconditional_branch(const ThumbDecodedType *e)
  * A called instruction: its executor with its encoding, then what its kind
  * needs (complete(), a taken branch, the checks before the next one).
  */
-static void thumb_jit_emit_call(AthrillJitBuilder *b, const ThumbDecodedType *e, uint32 kind,
+static void thumb_jit_emit_call(AthrillJitBuilder *b, const TargetCoreType *core, const ThumbDecodedType *e, uint32 kind,
 				AthrillJitLabel *complete_exit, AthrillJitLabel *taken, sint32 it_after)
 {
 	uint32 next = e->pc + e->length;
@@ -1375,7 +1375,7 @@ static void thumb_jit_emit_call(AthrillJitBuilder *b, const ThumbDecodedType *e,
 	}
 	athrill_jit_jump_if(b, ATHRILL_JIT_NE, TJ_CORE(reg.next_pc, 4), athrill_jit_imm((sint64)next), taken);
 	athrill_jit_mov(b, TJ_CORE(reg.pc, 4), athrill_jit_imm((sint64)next));
-	thumb_jit_checks(b, kind);
+	thumb_jit_checks(b, core, kind);
 }
 
 /*
@@ -2314,12 +2314,12 @@ static AthrillJitCode *thumb_jit_translate(TargetCoreType *core, uint32 start, u
 		athrill_jit_count(b, 1U);
 		if (it_before[i] >= 0) {
 			/* in an IT block: the executor takes its condition from ITSTATE; then ITAdvance() */
-			thumb_jit_emit_call(b, e, kind, complete_exit, taken, (sint32)ArmITAdvance((uint32)it_before[i]));
+			thumb_jit_emit_call(b, core, e, kind, complete_exit, taken, (sint32)ArmITAdvance((uint32)it_before[i]));
 			continue;
 		}
 		if (it_head[i]) {
 			/* IT: the executor writes ITSTATE; it_written is for complete() of this instruction only */
-			thumb_jit_emit_call(b, e, kind, complete_exit, taken, -1);
+			thumb_jit_emit_call(b, core, e, kind, complete_exit, taken, -1);
 			athrill_jit_mov(b, TJ_CORE(it_written, 4), athrill_jit_imm(0));
 			continue;
 		}
@@ -2336,7 +2336,7 @@ static AthrillJitCode *thumb_jit_translate(TargetCoreType *core, uint32 start, u
 			continue;
 		}
 		(void)next;
-		thumb_jit_emit_call(b, e, kind, complete_exit, taken, -1);
+		thumb_jit_emit_call(b, core, e, kind, complete_exit, taken, -1);
 	}
 	if (!native_end) {
 		/* PC after the last instruction (a native one does not write it) */
@@ -2352,7 +2352,7 @@ static AthrillJitCode *thumb_jit_translate(TargetCoreType *core, uint32 start, u
 	/* the C paths of the native loads and stores: the instruction called, then back */
 	for (i = 0U; i < slow_count; i++) {
 		athrill_jit_label_place(b, slows[i].start);
-		thumb_jit_emit_call(b, slows[i].entry, THUMB_JIT_MEMORY, complete_exit, taken, -1);
+		thumb_jit_emit_call(b, core, slows[i].entry, THUMB_JIT_MEMORY, complete_exit, taken, -1);
 		athrill_jit_jump(b, slows[i].resume);
 	}
 	/* the taken exits of the native conditional branches */
@@ -2372,7 +2372,7 @@ static AthrillJitCode *thumb_jit_translate(TargetCoreType *core, uint32 start, u
 	athrill_jit_label_place(b, taken);
 	athrill_jit_jump_if(b, ATHRILL_JIT_EQ, TJ_CORE(reg.next_pc, 4), TJ_CORE(reg.pc, 4), self_exit);
 	athrill_jit_mov(b, TJ_CORE(reg.pc, 4), TJ_CORE(reg.next_pc, 4));
-	thumb_jit_checks(b, THUMB_JIT_OTHER);
+	thumb_jit_checks(b, core, THUMB_JIT_OTHER);
 	athrill_jit_exit_if(b, ATHRILL_JIT_NE, TJ_CORE(reg.itstate, 4), athrill_jit_imm(0));
 	athrill_jit_mov(b, TJ_T0, TJ_CORE(reg.next_pc, 4));
 	athrill_jit_chain_indirect(b, TJ_T0);
@@ -2525,7 +2525,7 @@ static uint64 thumb_branch_to_self_rest(TargetCoreType *core, uint32 pc, uint64 
 	if (core->context.halt->spin_halt || (e->pc != pc) || !e->branch_to_self || core->is_halt
 		|| (core->reg.itstate != 0U)
 		|| core->m.pending_check || core->m.priority_check || core->m.lockup || !core->m.epsr_t
-		|| stm32_device_accessed || core->reset_pending || core->scs.reset_requested) {
+		|| stm32_core_device(core)->accessed || core->reset_pending || core->scs.reset_requested) {
 		return 0U;
 	}
 	*clock += rest;
@@ -2538,7 +2538,9 @@ Std_ReturnType thumb_execute_run(TargetCoreType *core, uint64 max_clocks, uint64
 	uint64 n = 0U;
 	AthrillAddrType idle_pc = core->context.halt->idle_pc;
 
-	while ((n < max_clocks) && !core->is_halt && !stm32_device_accessed && !core->reset_pending
+	const std_bool *accessed = &stm32_core_device(core)->accessed;
+
+	while ((n < max_clocks) && !core->is_halt && !*accessed && !core->reset_pending
 		&& !core->scs.reset_requested) {
 		if (((AthrillAddrType)core->reg.pc == idle_pc) && stm32_idle_ready(core)) {
 			break;

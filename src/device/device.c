@@ -2,6 +2,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "cpuemu_ops.h"
+#include "athrill_machine_thread.h"
+#include "console_input_buffer.h"
 #include "peripheral/arm_m_scs_device.h"
 #include "peripheral/arm_m_dwt.h"
 #include "device_tree.h"
@@ -9,18 +11,9 @@
 #include "athrill_device.h"
 #endif
 
-#ifdef EXDEV_ENABLE
-static std_bool exdev_initialized = FALSE;
-#endif
-
-std_bool stm32_device_accessed = FALSE;
-const uint64 *stm32_device_clock;
-TargetCoreType *stm32_device_core;
-static std_bool system_reset_requested = FALSE;
-
-void stm32_device_request_system_reset(void)
+void stm32_device_request_system_reset(Stm32DeviceState *device)
 {
-	system_reset_requested = TRUE;
+	device->system_reset_requested = TRUE;
 }
 
 /*
@@ -30,8 +23,8 @@ void stm32_device_request_system_reset(void)
  * regression references record this order, so a change is reported.
  */
 #define TARGET_TICKS(X) \
-	X(arm_m_scs, arm_m_scs_tick(clock)) \
-	X(devicetree, stm32_device_tree_tick(clock))
+	X(arm_m_scs, arm_m_scs_tick(device, clock)) \
+	X(devicetree, stm32_device_tree_tick(device, clock))
 
 static void log_tick_order(void)
 {
@@ -49,24 +42,36 @@ static void log_tick_order(void)
 
 void device_init(CpuType *cpu, DeviceClockType *clock)
 {
-	stm32_device_core = &cpu->cores[0].core;
-	stm32_device_clock = &clock->clock;
-	system_reset_requested = FALSE;
+	Stm32DeviceState *device = &cpu->target_state.device;
+
+	clock->target_device = device;
+	device->core = &cpu->cores[0].core;
+	device->clock = &clock->clock;
+	device->machine = athrill_current_thread_machine();
+	device->map = &mpu_address_map;
+	device->console_input = athrill_machine_console_input(device->machine);
+	device->system_reset_requested = FALSE;
 	clock->clock = 0U;
 	clock->intclock = 0U;
 	clock->min_intr_interval = DEVICE_CLOCK_MAX_INTERVAL;
 	clock->can_skip_clock = TRUE;
 	clock->is_halt = FALSE;
-	arm_m_scs_reset();
-	arm_m_dwt_reset();
+	arm_m_scs_reset(device);
+	arm_m_dwt_reset(device);
 	/* The board comes only from the Devicetree (DEVICE_CONFIG_DEVICE_TREE);
 	 * without one, Athrill runs the CPU with these controllers and no board. */
-	(void)stm32_device_tree_build();
+	(void)stm32_device_tree_build(cpu);
 	log_tick_order();
 }
 
 void device_supply_clock(DeviceClockType *clock)
 {
+#ifdef ATHRILL_ENABLE_MULTI_INSTANCE
+	Stm32DeviceState *device = clock->target_device;
+#else
+	Stm32DeviceState *device = &virtual_cpu.target_state.device;
+#endif
+
 	clock->can_skip_clock = TRUE;
 	clock->min_intr_interval = DEVICE_CLOCK_MAX_INTERVAL;
 #define TICK_CALL(name, call)	call;
@@ -75,23 +80,23 @@ void device_supply_clock(DeviceClockType *clock)
 	/* A model can request this reset from inside athrill_device_tick(). Defer
 	 * it until that call has returned, then reset the existing graph in its
 	 * dependency order. The simulation clock remains monotonic. */
-	if (system_reset_requested) {
-		arm_m_scs_reset();
-		arm_m_dwt_reset();
-		if (!stm32_device_tree_reset()) {
+	if (device->system_reset_requested) {
+		arm_m_scs_reset(device);
+		arm_m_dwt_reset(device);
+		if (!stm32_device_tree_reset(device)) {
 			printf("ERROR: device tree system reset failed\n");
 			exit(1);
 		}
-		system_reset_requested = FALSE;
+		device->system_reset_requested = FALSE;
 		clock->min_intr_interval = 1U;
 		clock->can_skip_clock = FALSE;
 		clock->is_halt = FALSE;
 	}
 #ifdef EXDEV_ENABLE
 	/* External devices (memory.txt DEV) are registered when the program is loaded. */
-	if (!exdev_initialized) {
+	if (!device->exdev_initialized) {
 		device_init_athrill_exdev();
-		exdev_initialized = TRUE;
+		device->exdev_initialized = TRUE;
 	}
 	device_supply_clock_exdev(clock);
 #endif
@@ -115,8 +120,11 @@ void device_raise_int(uint16 intno)
 
 int intc_raise_intr(uint32 intno)
 {
-	TargetCoreType *core = stm32_device_core;
+	return stm32_intc_raise_intr(virtual_cpu.target_state.device.core, intno);
+}
 
+int stm32_intc_raise_intr(TargetCoreType *core, uint32 intno)
+{
 	if (intno >= core->m.num_irq) {
 		return -1;
 	}
@@ -125,10 +133,8 @@ int intc_raise_intr(uint32 intno)
 	return 0;
 }
 
-std_bool intc_irq_active(uint32 intno)
+std_bool stm32_intc_irq_active(TargetCoreType *core, uint32 intno)
 {
-	TargetCoreType *core = stm32_device_core;
-
 	if (intno >= core->m.num_irq) {
 		return FALSE;
 	}

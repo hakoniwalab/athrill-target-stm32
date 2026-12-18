@@ -1,10 +1,12 @@
 #ifndef ATHRILL_STM32_CPU_CONFIG_H
 #define ATHRILL_STM32_CPU_CONFIG_H
 #include "std_types.h"
+#include "device_state.h"
 #include <stdio.h>
 #define CPU_CONFIG_CORE_NUM 1
 #define CPU_CONFIG_CORE_ID_0 0
 #define ATHRILL_TARGET_CPU_CONTEXT
+#define ATHRILL_TARGET_DEVICE_CONTEXT
 
 #define PC_SAMPLE_MAX 4096U
 
@@ -26,6 +28,7 @@ typedef struct TargetCpuState {
 	uint32 pc_trace_skip_remaining;
 	uint32 pc_trace_remaining;
 	std_bool print_state_hash;
+	Stm32DeviceState device;
 } TargetCpuStateType;
 
 #endif

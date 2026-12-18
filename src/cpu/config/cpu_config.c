@@ -90,7 +90,7 @@ void cpu_trace_pc_record(TargetCoreType *core, uint32 pc)
 	}
 	if (state->pc_trace_clocks) {
 		fprintf(state->pc_trace, "%llu 0x%08X\n",
-			(unsigned long long)*stm32_device_clock, pc);
+			(unsigned long long)*stm32_core_device(core)->clock, pc);
 	}
 	else {
 		fprintf(state->pc_trace, "0x%08X\n", pc);
@@ -266,6 +266,7 @@ void cpu_init(void)
 		core->context.halt = &cpu->halt;
 		core->context.host_functions = host_functions;
 		core->context.mpu = mpu;
+		core->context.device = &state->device;
 		core->context.fp_host_fast = fp_host_fast;
 		core->context.exec_fast = exec_fast;
 		core->context.trace = (state->pc_trace != NULL) ? state : NULL;
@@ -339,7 +340,7 @@ Std_ReturnType cpu_supply_clock_for(CpuType *cpu, CoreIdType id)
 	cpu->cores[id].elaps++;
 	if (core->scs.reset_requested) {
 		/* AIRCR.SYSRESETREQ */
-		stm32_device_request_system_reset();
+		stm32_device_request_system_reset(&cpu->target_state.device);
 		reset_core(&cpu->target_state, core);
 		return STD_E_OK;
 	}
@@ -402,8 +403,8 @@ Std_ReturnType cpu_supply_clocks_for(CpuType *cpu, CoreIdType core_id, uint64 ma
 	Std_ReturnType err = STD_E_OK;
 	uint64 n = 0U;
 
-	stm32_device_accessed = FALSE;
-	while ((n < max_clocks) && !core->is_halt && !stm32_device_accessed) {
+	state->device.accessed = FALSE;
+	while ((n < max_clocks) && !core->is_halt && !state->device.accessed) {
 		std_bool special = core->reset_pending || core->scs.reset_requested
 			|| core->m.lockup || stm32_idle_ready(core);
 		uint64 k;
@@ -531,9 +532,8 @@ CoreIdType cpu_get_core_id(const TargetCoreType *core)
 
 /* The board's NVIC (device_tree.c, after the build, before the first
  * instruction): the reset state of every core with that size. */
-void stm32_cpu_configure_nvic(uint32 num_irq, uint32 priority_bits)
+void stm32_cpu_configure_nvic(CpuType *cpu, uint32 num_irq, uint32 priority_bits)
 {
-	CpuType *cpu = &virtual_cpu;
 	CoreIdType i;
 
 	cpu->target_state.nvic_num_irq = num_irq;

@@ -32,6 +32,7 @@ struct MpuAddressMap;
 struct ThumbDecoded;
 struct TargetCpuState;
 struct HostFunctionState;
+struct TargetDeviceState;
 
 typedef struct {
 	uint32 start;
@@ -51,6 +52,7 @@ typedef struct {
 	std_bool fp_host_fast;
 	struct TargetCpuState *trace;
 	struct HostFunctionState *host_functions;
+	struct TargetDeviceState *device;
 } Stm32CoreContext;
 
 typedef struct TargetCoreTypeTag {
@@ -77,9 +79,6 @@ typedef struct TargetCoreTypeTag {
     uint64 internal_cycle;
 	Stm32CoreContext context;
 } TargetCoreType;
-
-/* The NVIC of the board (lines, priority bits), from its Devicetree (cpu_config.c). */
-void stm32_cpu_configure_nvic(uint32 num_irq, uint32 priority_bits);
 
 static inline AthrillAddrType cpu_get_pc(const TargetCoreType *core) { return core->reg.pc; }
 static inline uint32 cpu_get_sp(const TargetCoreType *core) { return core->reg.r[CPU_REG_SP]; }
