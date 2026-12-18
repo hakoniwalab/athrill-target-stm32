@@ -7,7 +7,7 @@
 #   px4bench              the PX4-Autopilot commit whose Tools/bench_test docs/px4bench.md runs
 athrill-target-stm32 v1.1.0
 zephyr-samples v0.3.0
-athrill 0d5fbc4b2195cdb3cdf7700ec831f4d6c81b98fd
+athrill 9dfe1df1f4603b59b950c7be7a20a878d9c1ce0d
 athrill-arm-common fbfc3c9062afe6fcc51efa83b545dd11a6eb3e1d
 athrill-device c4cac0679078a9071f30393b536d43df630a4b6c
 sljit 23d64b71b8f5fa51d774a01459770f7e1b68d371
