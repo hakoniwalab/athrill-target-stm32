@@ -46,6 +46,7 @@ unset(_stm32_gdb_rsp_api)
 # The STM32 device tree provides the console input hooks.
 set(ATHRILL_TARGET_HAS_CONSOLE_INPUT ON)
 set(ATHRILL_TARGET_HAS_INITIAL_MPU_MAP ON)
+set(ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE ON)
 include("${ATHRILL_SOURCE_DIR}/cmake/AthrillCore.cmake")
 add_subdirectory(examples/host-functions)
 set(ATHRILL_TARGET_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -268,6 +269,14 @@ if(BUILD_TESTING)
   add_test(NAME machine-single-instance COMMAND test_machine_single_instance race ${machine_test_args})
   add_test(NAME machine-single-instance-missing-memory COMMAND test_machine_single_instance missing-memory ${machine_test_args})
   set_tests_properties(machine-single-instance machine-single-instance-missing-memory PROPERTIES TIMEOUT 30)
+  if(ATHRILL_ENABLE_MULTI_INSTANCE)
+    add_executable(test_machine_multi_instance test/machine/test_machine_multi_instance.cpp)
+    stm32_target(test_machine_multi_instance)
+    target_link_libraries(test_machine_multi_instance PRIVATE ${STM32_EXECUTABLE_LIBRARIES})
+    if(ATHRILL_STM32_COVERAGE)
+      target_link_options(test_machine_multi_instance PRIVATE -fprofile-instr-generate)
+    endif()
+  endif()
   # The shell-script tests run with sh; on Windows the one from Git for Windows,
   # and without it those tests are not registered.
   set(STM32_TEST_SH sh)
@@ -293,6 +302,28 @@ if(BUILD_TESTING)
   # USART3 through the console UART model and the firmware echoes it.
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
+    if(ATHRILL_ENABLE_MULTI_INSTANCE)
+      add_test(NAME machine-multi-instance COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_multi_instance.py"
+        $<TARGET_FILE:test_machine_multi_instance> $<TARGET_FILE:athrill3>
+        "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}")
+      find_program(STM32_TEST_ARM_GCC arm-none-eabi-gcc)
+      if(STM32_TEST_ARM_GCC)
+        set(_machine_variant --compiler "${STM32_TEST_ARM_GCC}")
+      else()
+        set(_machine_variant --second-dtb "${ATHRILL_DEVICE_DIR}/boards/nucleo-h743zi/nucleo-h743zi.dtb")
+      endif()
+      add_test(NAME machine-multi-instance-different COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_multi_instance.py"
+        $<TARGET_FILE:test_machine_multi_instance> $<TARGET_FILE:athrill3>
+        "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}" ${_machine_variant})
+      add_test(NAME machine-multi-instance-survivor COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_multi_instance.py"
+        $<TARGET_FILE:test_machine_multi_instance> $<TARGET_FILE:athrill3>
+        "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}" ${_machine_variant} --survivor --rounds 1)
+      set_tests_properties(machine-multi-instance machine-multi-instance-different
+        machine-multi-instance-survivor PROPERTIES TIMEOUT 330)
+    endif()
     add_test(NAME hello-state-hash
       COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/test/hello/test_state_hash.py"
               $<TARGET_FILE:athrill3> "${CMAKE_CURRENT_BINARY_DIR}/test-hello-config.txt")

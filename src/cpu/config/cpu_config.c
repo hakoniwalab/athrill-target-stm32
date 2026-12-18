@@ -13,6 +13,7 @@
 #include "thumb_exec.h"
 #include "athrill_idle_spin_halt.h"
 #include "state_hash.h"
+#include "athrill_machine_thread.h"
 
 /* STM32F76x/H743: 4 priority bits, FPv5-D16; Cortex-M7 r1p0. */
 #define STM32_CPUID		0x411FC270U
@@ -146,7 +147,12 @@ static void open_pc_trace(TargetCpuStateType *state)
 	state->pc_trace_skip_remaining = skip;
 	state->pc_trace_remaining = count;
 	state->pc_trace_clocks = clocks != 0U;
-	atexit(close_pc_trace);
+	#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	if (athrill_machine_is_process(athrill_current_thread_machine()))
+#endif
+	{
+		atexit(close_pc_trace);
+	}
 	fprintf(stderr, "INFO: tracing %u instruction PCs after skipping %u to %s\n",
 		count, skip, path);
 }
@@ -186,27 +192,50 @@ COLD_PATH static void record_sample(TargetCpuStateType *state, const TargetCoreT
 	}
 }
 
-static void print_final_state(void)
+static void print_final_state_to(FILE *stream, std_bool consume)
 {
 	CpuType *cpu = &virtual_cpu;
 	TargetCpuStateType *state = &cpu->target_state;
 	const TargetCoreType *core = &cpu->cores[0].core;
 	uint32 i;
 
-	fprintf(stderr, "SAMPLES halted=%llu steps=%llu\n", (unsigned long long)state->halted_samples,
+	fprintf(stream, "SAMPLES halted=%llu steps=%llu\n", (unsigned long long)state->halted_samples,
 		(unsigned long long)(state->sampled_clocks + state->run_steps));
 	for (i = 0U; i < state->pc_sample_used; i++) {
-		fprintf(stderr, "SAMPLE 0x%08x %u\n", state->pc_sample_block[i] << 6, state->pc_sample_count[i]);
+		fprintf(stream, "SAMPLE 0x%08x %u\n", state->pc_sample_block[i] << 6, state->pc_sample_count[i]);
 	}
 
-	fprintf(stderr, "FINAL pc=0x%08x lr=0x%08x sp=0x%08x ipsr=%u halt=%d primask=%u basepri=0x%x\n",
+	fprintf(stream, "FINAL pc=0x%08x lr=0x%08x sp=0x%08x ipsr=%u halt=%d primask=%u basepri=0x%x\n",
 		core->reg.pc, core->reg.r[14], core->reg.r[13], core->m.ipsr, (int)core->is_halt, core->m.primask, core->m.basepri);
 	if (state->print_state_hash) {
 		/* cpu_init() can register this handler again on reset. */
-		state->print_state_hash = FALSE;
-		stm32_print_state_hash(cpuemu_get_clock());
+		if (consume) {
+			state->print_state_hash = FALSE;
+		}
+		stm32_print_state_hash(cpuemu_get_clock(), stream);
 	}
 }
+
+static void print_final_state(void)
+{
+	print_final_state_to(stderr, TRUE);
+}
+
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+void target_machine_finish(void)
+{
+	print_final_state_to(athrill_machine_diagnostics(athrill_current_thread_machine()), FALSE);
+}
+
+void target_machine_destroy(void)
+{
+	CpuType *cpu = &virtual_cpu;
+	close_pc_trace();
+	for (CoreIdType i = 0; i < cpu->core_id_num; i++) {
+		free(cpu->cores[i].core.context.decode_cache);
+	}
+}
+#endif
 
 /* A mode of the device configuration: fast (default) or strict (the Arm pseudo-code only). */
 static std_bool read_mode(const char *key)
@@ -235,7 +264,13 @@ void cpu_init(void)
 	std_bool exec_fast;
 	CoreIdType i;
 
-	stm32_host_function_init();
+	#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	const std_bool process = athrill_machine_is_process(athrill_current_thread_machine());
+	if (process)
+#endif
+	{
+		stm32_host_function_init();
+	}
 	stm32_idle_spin_halt_init();
 	fp_host_fast = read_mode("DEVICE_CONFIG_ARM_FP_MODE");
 	exec_fast = read_mode("DEVICE_CONFIG_ARM_EXEC_MODE");
@@ -258,7 +293,12 @@ void cpu_init(void)
 		state->print_state_hash = (cpuemu_get_devcfg_value("DEVICE_CONFIG_STATE_HASH", &value) == STD_E_OK)
 			&& (value == 1U);
 	}
-	atexit(print_final_state);
+	#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	if (process)
+#endif
+	{
+		atexit(print_final_state);
+	}
 	for (i = 0; i < cpu->core_id_num; i++) {
 		TargetCoreType *core = &cpu->cores[i].core;
 
@@ -268,6 +308,9 @@ void cpu_init(void)
 		core->context.mpu = mpu;
 		core->context.device = &state->device;
 		core->context.fp_host_fast = fp_host_fast;
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+		core->context.disable_jit = !process;
+#endif
 		core->context.exec_fast = exec_fast;
 		core->context.trace = (state->pc_trace != NULL) ? state : NULL;
 		thumb_init_decode_cache(core);

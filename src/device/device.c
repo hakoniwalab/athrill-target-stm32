@@ -48,6 +48,12 @@ void device_init(CpuType *cpu, DeviceClockType *clock)
 	device->core = &cpu->cores[0].core;
 	device->clock = &clock->clock;
 	device->machine = athrill_current_thread_machine();
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	device->failed = FALSE;
+#endif
+#if defined(EXDEV_ENABLE) && defined(ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE)
+	device->disable_exdev = !athrill_machine_is_process(device->machine);
+#endif
 	(void)snprintf(device->machine_index, sizeof(device->machine_index), "%u",
 		athrill_machine_index(device->machine));
 	device->map = &mpu_address_map;
@@ -79,6 +85,11 @@ void device_supply_clock(DeviceClockType *clock)
 #define TICK_CALL(name, call)	call;
 	TARGET_TICKS(TICK_CALL)
 #undef TICK_CALL
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	if (device->failed) {
+		return;
+	}
+#endif
 	/* A model can request this reset from inside athrill_device_tick(). Defer
 	 * it until that call has returned, then reset the existing graph in its
 	 * dependency order. The simulation clock remains monotonic. */
@@ -87,7 +98,8 @@ void device_supply_clock(DeviceClockType *clock)
 		arm_m_dwt_reset(device);
 		if (!stm32_device_tree_reset(device)) {
 			printf("ERROR: device tree system reset failed\n");
-			exit(1);
+			stm32_device_fail(device);
+			return;
 		}
 		device->system_reset_requested = FALSE;
 		clock->min_intr_interval = 1U;
@@ -96,11 +108,16 @@ void device_supply_clock(DeviceClockType *clock)
 	}
 #ifdef EXDEV_ENABLE
 	/* External devices (memory.txt DEV) are registered when the program is loaded. */
-	if (!device->exdev_initialized) {
-		device_init_athrill_exdev();
-		device->exdev_initialized = TRUE;
+	#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	if (!device->disable_exdev)
+#endif
+	{
+		if (!device->exdev_initialized) {
+			device_init_athrill_exdev();
+			device->exdev_initialized = TRUE;
+		}
+		device_supply_clock_exdev(clock);
 	}
-	device_supply_clock_exdev(clock);
 #endif
 }
 

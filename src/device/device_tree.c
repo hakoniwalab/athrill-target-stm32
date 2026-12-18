@@ -127,6 +127,19 @@ static int collect_plugins(Stm32DeviceState *device, AthrillDevicePluginPath plu
 	return (int)i;
 }
 
+void stm32_device_fail(Stm32DeviceState *device)
+{
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	if (!athrill_machine_is_process(device->machine)) {
+		device->failed = TRUE;
+		return;
+	}
+#else
+	(void)device;
+#endif
+	exit(1);
+}
+
 static void destroy_at_exit(void *context)
 {
 	stm32_device_tree_destroy(context);
@@ -155,7 +168,7 @@ std_bool stm32_device_tree_build(CpuType *cpu)
 		if (stm32_host_config_string(device, "DEVICE_CONFIG_STM32_BOARD", &board) == STD_E_OK) {
 			printf("ERROR: DEVICE_CONFIG_STM32_BOARD %s needs DEVICE_CONFIG_DEVICE_TREE "
 			       "(athrill-device boards/<board>/<board>.dtb); boards are built only from the Devicetree\n", board);
-			exit(1);
+			stm32_device_fail(device);
 		}
 		return FALSE;
 	}
@@ -168,7 +181,8 @@ std_bool stm32_device_tree_build(CpuType *cpu)
 	if (plugin_count < 0) {
 		stm32_device_tree_destroy(device);
 		printf("DEVICE_TREE_ERROR code=plugin-config node=/ property=DEVICE_CONFIG_DEVICE_PLUGIN reason=expected-compatible=path\n");
-		exit(1);
+		stm32_device_fail(device);
+		return FALSE;
 	}
 	memset(&options, 0, sizeof(options));
 	options.dtb_path = path;
@@ -183,7 +197,8 @@ std_bool stm32_device_tree_build(CpuType *cpu)
 	options.host_value_count = collect_host_values(device, host_values);
 	if (athrill_device_rebuild(device->runtime, &options, &target_ops, device, &device->runtime) != 0) {
 		printf("ERROR: DEVICE_CONFIG_DEVICE_TREE build failed\n");
-		exit(1);
+		stm32_device_fail(device);
+		return FALSE;
 	}
 	/* The NVIC's size from its node (#62): the lines (athrill,num-irqs, which
 	 * ICTR reports) and the implemented priority bits. */
@@ -197,13 +212,17 @@ std_bool stm32_device_tree_build(CpuType *cpu)
 			printf("DEVICE_TREE_ERROR code=nvic node=arm,v7m-nvic property=athrill,num-irqs "
 			       "reason=needs athrill,num-irqs (1..%u) and arm,num-irq-priority-bits (1..8)\n",
 			       ARM_M_EXC_NUM - ARM_M_EXC_IRQ0);
-			exit(1);
+			stm32_device_fail(device);
+			stm32_device_tree_destroy(device);
+			return FALSE;
 		}
 		stm32_cpu_configure_nvic(cpu, num_irq, priority_bits);
 	}
 	if (athrill_machine_register_device_cleanup(device->machine, destroy_at_exit, device) != 0) {
 		printf("ERROR: can not register device tree cleanup\n");
-		exit(1);
+		stm32_device_fail(device);
+		stm32_device_tree_destroy(device);
+		return FALSE;
 	}
 	return TRUE;
 }
@@ -216,7 +235,8 @@ void stm32_device_tree_tick(Stm32DeviceState *device, DeviceClockType *clock)
 	}
 	if (athrill_device_tick(device->runtime, clock->clock, &result) != 0) {
 		printf("ERROR: device tree tick failed\n");
-		exit(1);
+		stm32_device_fail(device);
+		return;
 	}
 	if (result.next_event_interval < clock->min_intr_interval)
 		clock->min_intr_interval =

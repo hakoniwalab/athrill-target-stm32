@@ -54,9 +54,15 @@ typedef struct TargetDeviceState {
 	uint32 numeric_host_value_count;
 	char machine_index[11];
 	struct AthrillDeviceRuntime *runtime;
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	std_bool failed;
+#endif
 	char plugin_mappings[STM32_MAX_PLUGINS][STM32_MAX_PLUGIN_MAPPING];
 #ifdef EXDEV_ENABLE
 	std_bool exdev_initialized;
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	std_bool disable_exdev;
+#endif
 #endif
 } Stm32DeviceState;
 

@@ -6,10 +6,19 @@
 
 #include "machine/athrill_machine.h"
 
+static AthrillMachine::Handle create_single_machine(const CmdOptionType &options, MachineError &error)
+{
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	return AthrillMachine::create_process(options, error);
+#else
+	return AthrillMachine::create(options, error);
+#endif
+}
+
 static bool expect_rejected(const CmdOptionType &options, const char *attempt)
 {
 	MachineError error;
-	auto machine = AthrillMachine::create(options, error);
+	auto machine = create_single_machine(options, error);
 	if (machine != nullptr || error.code != MachineError::Code::not_supported || error.exit_status != 1) {
 		std::fprintf(stderr, "%s: expected not_supported with exit status 1\n", attempt);
 		return false;
@@ -32,7 +41,7 @@ static int test_race(const CmdOptionType &options, const CmdOptionType &missing_
 			while (waiting.load() != 0) {
 				std::this_thread::yield();
 			}
-			machines[i] = AthrillMachine::create(options, errors[i]);
+			machines[i] = create_single_machine(options, errors[i]);
 		});
 	}
 	for (auto &thread : threads) {
@@ -84,7 +93,7 @@ int main(int argc, char *argv[])
 	missing_files.memfilepath = missing_memory;
 	if (std::strcmp(argv[1], "missing-memory") == 0) {
 		MachineError error;
-		auto machine = AthrillMachine::create(missing_files, error);
+		auto machine = create_single_machine(missing_files, error);
 		if (machine != nullptr || error.code != MachineError::Code::configuration || error.exit_status != -1) {
 			std::fprintf(stderr, "expected a memory configuration error with exit status -1\n");
 			return 1;

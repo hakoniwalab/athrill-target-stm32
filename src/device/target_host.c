@@ -9,6 +9,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "target_host.h"
+#include "athrill_machine_thread.h"
 
 #include "bus.h"
 #include "concrete_executor/target/dbg_target_serial.h"
@@ -330,11 +331,18 @@ sint32 stm32_host_value(void *context, const char *key, const char **value)
 
 sint32 stm32_host_console_write(void *context, uint32 channel, uint8 data)
 {
-	(void)context;	/* The console output streams belong to the process. */
+	#ifndef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	(void)context;
+#endif
 	if (channel > 0xFFU) {
 		return -1;
 	}
+	#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	Stm32DeviceState *device = context;
+	return athrill_machine_console_write(device->machine, channel, data);
+#else
 	return dbg_serial_putchar((uint8)channel, data) ? 0 : -1;
+#endif
 }
 
 void stm32_host_end_batch(void *context)

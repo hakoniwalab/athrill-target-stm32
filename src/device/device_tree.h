@@ -12,6 +12,7 @@ std_bool stm32_device_tree_build(CpuType *cpu);
 void stm32_device_tree_tick(Stm32DeviceState *device, DeviceClockType *clock);
 /* Reset the existing model graph without rebuilding its connections. */
 std_bool stm32_device_tree_reset(Stm32DeviceState *device);
+void stm32_device_fail(Stm32DeviceState *device);
 void stm32_device_tree_destroy(Stm32DeviceState *device);
 
 /* A character of the debugger's console input to the console UART (the

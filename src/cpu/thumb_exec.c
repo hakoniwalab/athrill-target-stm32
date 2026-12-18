@@ -241,7 +241,12 @@ void thumb_invalidate_code(TargetCoreType *core, AthrillAddrType address, uint32
 		return;
 	}
 #ifdef ATHRILL_ENABLE_JIT
-	thumb_jit_code_changed();
+	#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	if (!core->context.disable_jit)
+#endif
+	{
+		thumb_jit_code_changed();
+	}
 #endif
 	first = (address >= 2U) ? ((uint64)address - 2U) : 0U;
 	first &= ~1ULL;
@@ -2546,7 +2551,11 @@ Std_ReturnType thumb_execute_run(TargetCoreType *core, uint64 max_clocks, uint64
 			break;
 		}
 #ifdef ATHRILL_ENABLE_JIT
-		if (thumb_jit_enabled()) {
+		if (
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+			!core->context.disable_jit &&
+#endif
+			thumb_jit_enabled()) {
 			uint64 done = thumb_jit_run(core, max_clocks - n, clock, &err);
 
 			if (done != 0U) {

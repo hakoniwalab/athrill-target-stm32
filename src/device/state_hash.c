@@ -83,7 +83,7 @@ static void sha256_hex(const void *data, size_t size, char hex[65])
 	hex[64] = '\0';
 }
 
-static void print_memory_hashes(const MpuAddressRegionType *regions, uint32 count)
+static void print_memory_hashes(const MpuAddressRegionType *regions, uint32 count, FILE *stream)
 {
 	uint32 i;
 
@@ -96,12 +96,12 @@ static void print_memory_hashes(const MpuAddressRegionType *regions, uint32 coun
 			continue;
 		}
 		sha256_hex(region->data, region->size, hex);
-		fprintf(stderr, "STATE memory start=0x%" ATHRILL_ADDR_HEX_FORMAT
+		fprintf(stream, "STATE memory start=0x%" ATHRILL_ADDR_HEX_FORMAT
 			" size=0x%" ATHRILL_ADDR_HEX_FORMAT " sha256=%s\n", region->start, region->size, hex);
 	}
 }
 
-void stm32_print_state_hash(uint64 clock)
+void stm32_print_state_hash(uint64 clock, FILE *stream)
 {
 	uint8 registers[CPU_CONFIG_CORE_NUM * CORE_STATE_BYTES];
 	uint8 *end = registers;
@@ -113,8 +113,8 @@ void stm32_print_state_hash(uint64 clock)
 		end = encode_core(end, &cpu->cores[id].core, &cpu->target_state.device, clock);
 	}
 	sha256_hex(registers, (size_t)(end - registers), hex);
-	fprintf(stderr, "STATE clock=%llu registers=%s\n", (unsigned long long)clock, hex);
+	fprintf(stream, "STATE clock=%llu registers=%s\n", (unsigned long long)clock, hex);
 	/* The MPU walks the dynamic map first, then the target's fixed map. */
-	print_memory_hashes(mpu_address_map.dynamic_map, mpu_address_map.dynamic_map_num);
-	print_memory_hashes(mpu_address_map.map, MPU_CONFIG_REGION_NUM);
+	print_memory_hashes(mpu_address_map.dynamic_map, mpu_address_map.dynamic_map_num, stream);
+	print_memory_hashes(mpu_address_map.map, MPU_CONFIG_REGION_NUM, stream);
 }
