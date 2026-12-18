@@ -7,7 +7,8 @@
 # extra-config: lines appended to the configuration of both machines.
 # The first run makes work/m0 and work/m1 (F-RAM and SD card of each machine, with the x500 parameters and
 # MAVLink system id 1 and 2) and work/airframe (two x500, 5 m apart). Every run then starts both machines.
-# Machine i: MAVLink to UDP 127.0.0.1:19410+i and 127.0.0.1:14550, console on TCP 127.0.0.1:4560+i.
+# Machine i: MAVLink to UDP 127.0.0.1:19410+i and 127.0.0.1:14550.
+# Both consoles share TCP 127.0.0.1:${ATHRILL_CONSOLE_PORT:-4560}. Open with athrill-console --port <port> --machine-id i.
 # Stop with Ctrl+C. Start again from scratch: rm -r work
 set -e
 if [ $# -lt 3 ] || [ -z "${HAKO_DRONE_ROOT:-}" ]; then
@@ -17,6 +18,8 @@ fi
 abs() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
 ELF=$(abs "$1")
 ATHRILL=$(abs "$2")
+CONSOLE=$(dirname "$ATHRILL")/athrill-console
+CONSOLE_PORT=${ATHRILL_CONSOLE_PORT:-4560}
 DEVICE=$(abs "$3")
 EXTRA=
 if [ $# -ge 4 ]; then
@@ -77,16 +80,19 @@ for i in $MACHINES; do
 	  echo "DEVICE_CONFIG_STM32_JIT 1"
 	  echo "DEVICE_CONFIG_DEVICE_TICK_SKIP 1"
 	  echo "DEBUG_FUNC_REAL_TIME 1"
-	  echo "DEVICE_CONFIG_CONSOLE_STDIN 0"
 	  echo "DEVICE_CONFIG_STM32_UART2_UDP_PEER_1 127.0.0.1@$((19410 + i))"
 	  echo "DEVICE_CONFIG_STM32_UART2_UDP_PEER_2 127.0.0.1@14550"
-	  echo "DEVICE_CONFIG_STM32_UART7_TCP_PORT 4560"
 	  if [ -n "$EXTRA" ]; then cat "$EXTRA"; fi; } > "$M/device_config.txt"
-	ARGS="$ARGS --machine -c1 -m $ONE/memory.txt -d $M/device_config.txt --console $M/console.txt --log $M/log.txt $ELF"
+	ARGS="$ARGS --machine -c1 -m $ONE/memory.txt -d $M/device_config.txt --console-log $M/console.txt --log $M/log.txt $ELF"
 done
 echo "two PX4 on Athrill, two x500 in one world"
 echo "  MAVLink: UDP 127.0.0.1:19410 and 19411 (hawkeye -n 2), and 127.0.0.1:14550 (QGroundControl)"
-echo "  consoles: nc 127.0.0.1 4560 (machine 0), nc 127.0.0.1 4561 (machine 1)"
+echo "  consoles: $CONSOLE --port $CONSOLE_PORT --machine-id 0"
+echo "            $CONSOLE --port $CONSOLE_PORT --machine-id 1"
+echo "  Ctrl-] then q leaves the console."
+if [ ! -x "$CONSOLE" ]; then
+	echo "  To build athrill-console, use ATHRILL_ENABLE_MULTI_INSTANCE=ON."
+fi
 cd "$DRONE_ROOT"
 # shellcheck disable=SC2086
-exec "$ATHRILL" $ARGS
+exec "$ATHRILL" --console-port "$CONSOLE_PORT" $ARGS

@@ -284,6 +284,16 @@ if(BUILD_TESTING)
     if(ATHRILL_STM32_COVERAGE)
       target_link_options(test_machine_multi_instance PRIVATE -fprofile-instr-generate)
     endif()
+    if(NOT WIN32)
+      add_executable(test_console_endpoint test/machine/test_console_endpoint.cpp)
+      stm32_target(test_console_endpoint)
+      target_link_libraries(test_console_endpoint PRIVATE ${STM32_MACHINE_TEST_LIBRARIES})
+      if(ATHRILL_STM32_COVERAGE)
+        target_link_options(test_console_endpoint PRIVATE -fprofile-instr-generate)
+      endif()
+      add_test(NAME machine-console-endpoint COMMAND test_console_endpoint)
+      set_tests_properties(machine-console-endpoint PROPERTIES TIMEOUT 30)
+    endif()
   endif()
   # The shell-script tests run with sh; on Windows the one from Git for Windows,
   # and without it those tests are not registered.
@@ -305,6 +315,10 @@ if(BUILD_TESTING)
       COMMAND ${STM32_TEST_SH} "${CMAKE_CURRENT_SOURCE_DIR}/test/wdt-reset/run-iwdg.sh"
               $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}")
     set_tests_properties(iwdg-system-reset PROPERTIES PASS_REGULAR_EXPRESSION "PASS" TIMEOUT 60)
+    if(ATHRILL_ENABLE_MULTI_INSTANCE AND NOT WIN32)
+      add_test(NAME px4-two-machines-syntax
+        COMMAND ${STM32_TEST_SH} -n "${CMAKE_CURRENT_SOURCE_DIR}/examples/px4-two-machines/run.sh")
+    endif()
   endif()
   # Console input from the debugger (test/console, #64): "serial 0 AB" reaches
   # USART3 through the console UART model and the firmware echoes it.
@@ -367,7 +381,56 @@ if(BUILD_TESTING)
           --program $<TARGET_FILE:test_machine_multi_instance> --jit ${_machine_cli_jit} ${_machine_cli_compiler})
         set_tests_properties(machine-cli-${case} PROPERTIES TIMEOUT 180)
       endforeach()
+      set(_machine_console_cases A3 B2 B3 B4)
+      if(NOT WIN32)
+        list(APPEND _machine_console_cases A1 A2 B5 C1)
+      endif()
+      foreach(case IN LISTS _machine_console_cases)
+        add_test(NAME machine-console-${case} COMMAND Python3::Interpreter -B
+          "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_console.py"
+          ${case} $<TARGET_FILE:athrill3> "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}"
+          --jit ${_machine_cli_jit})
+        set_tests_properties(machine-console-${case} PROPERTIES TIMEOUT 60)
+      endforeach()
+      if(NOT WIN32)
+        add_test(NAME px4-two-machines-config COMMAND Python3::Interpreter -B
+          "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_px4_two_machines.py")
+        set_tests_properties(px4-two-machines-config PROPERTIES TIMEOUT 30)
+        set(_machine_console_tcp_cases B1 B6 B7 C2 C3 C4 C5 D1 D2 D3 D4 D5
+          E1 E2 E3 E4 E5 E6 E7 E8 G1 G2 H1 H2 H3 H4 H5 I1 I2)
+        set(_machine_console_tcp_time_scale 1)
+        if("${CMAKE_C_FLAGS} ${CMAKE_CXX_FLAGS}" MATCHES "-fsanitize=([^ \t]*,)?thread([, \t]|$)")
+          set(_machine_console_tcp_time_scale 5)
+        endif()
+        math(EXPR _machine_console_tcp_timeout "120 * ${_machine_console_tcp_time_scale}")
+        foreach(case IN LISTS _machine_console_tcp_cases)
+          add_test(NAME machine-console-${case} COMMAND Python3::Interpreter -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_console_tcp.py"
+            ${case} $<TARGET_FILE:athrill3> "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}"
+            --jit ${_machine_cli_jit} ${_machine_cli_compiler})
+          set_tests_properties(machine-console-${case} PROPERTIES TIMEOUT ${_machine_console_tcp_timeout} SKIP_RETURN_CODE 77)
+          if(_machine_console_tcp_time_scale GREATER 1)
+            set_property(TEST machine-console-${case} PROPERTY ENVIRONMENT "ATHRILL_TEST_TIME_SCALE=${_machine_console_tcp_time_scale}")
+          endif()
+        endforeach()
+        if(TARGET athrill-console)
+          foreach(case F1 F2 F3 F4 F5 F6 F-arguments F-no-such-machine F-pipe)
+            add_test(NAME machine-console-${case} COMMAND Python3::Interpreter -B
+              "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_athrill_console.py"
+              ${case} $<TARGET_FILE:athrill3> $<TARGET_FILE:athrill-console>
+              "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}" --jit ${_machine_cli_jit})
+            set_tests_properties(machine-console-${case} PROPERTIES TIMEOUT ${_machine_console_tcp_timeout})
+            if(_machine_console_tcp_time_scale GREATER 1)
+              set_property(TEST machine-console-${case} PROPERTY ENVIRONMENT "ATHRILL_TEST_TIME_SCALE=${_machine_console_tcp_time_scale}")
+            endif()
+          endforeach()
+        endif()
+      endif()
     else()
+      add_test(NAME machine-console-B8 COMMAND Python3::Interpreter -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_console.py"
+        B8 $<TARGET_FILE:athrill3> "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}")
+      set_tests_properties(machine-console-B8 PROPERTIES TIMEOUT 30)
       add_test(NAME machine-cli-F COMMAND Python3::Interpreter -B
         "${CMAKE_CURRENT_SOURCE_DIR}/test/machine/test_machine_cli.py"
         F $<TARGET_FILE:athrill3> "${STM32_TEST_HELLO_DIR}" "${STM32_TEST_DTB}")

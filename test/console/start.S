@@ -31,6 +31,9 @@ reset_handler:
      * disabled, so the program polls RXNE and no interrupt is taken. */
     movs  r1, #0x2D
     str   r1, [r0, #USART_CR1]
+#ifdef ATHRILL_TEST_CONSOLE_BURST
+    bl    burst
+#endif
     adr   r1, ready
     bl    puts
 receive:
@@ -38,6 +41,22 @@ receive:
     tst   r3, #ISR_RXNE
     beq   receive
     ldr   r4, [r0, #USART_RDR]
+#ifdef ATHRILL_TEST_CONSOLE_BURST
+    cmp   r4, #'!'
+    bne   echo
+    /* Acknowledge the trigger, then leave time for the client to disconnect. */
+    movs  r2, #'!'
+    bl    putc
+    ldr   r5, =50000000
+burst_delay:
+    subs  r5, #1
+    bne   burst_delay
+    bl    burst
+    adr   r1, ready
+    bl    puts
+    b     receive
+echo:
+#endif
     movs  r2, #'<'
     bl    putc
     mov   r2, r4
@@ -45,6 +64,21 @@ receive:
     movs  r2, #'>'
     bl    putc
     b     receive
+
+#ifdef ATHRILL_TEST_CONSOLE_BURST
+    .thumb_func
+burst:
+    push  {r4, r5, lr}
+    ldr   r5, =81920
+    movs  r4, #0
+burst_next:
+    uxtb  r2, r4
+    bl    putc
+    adds  r4, #1
+    subs  r5, #1
+    bne   burst_next
+    pop   {r4, r5, pc}
+#endif
 
     .thumb_func
 puts:                               /* r1: string; uses r2, r3 */

@@ -46,7 +46,7 @@ def group(files, clocks=None, output=True):
     memory, config, elf, console, log, _, _ = files
     return ["--machine", "-c1", "-m", memory, "-d", config] + (
         ["-t", str(clocks)] if clocks is not None else []) + (
-        ["--console", console, "--log", log] if output else []) + [elf]
+        ["--console-log", console, "--log", log] if output else []) + [elf]
 
 
 def compare(work, elfs, clocks):
@@ -56,7 +56,7 @@ def compare(work, elfs, clocks):
          *map(str, clocks)], work)
     result = run([str(args.cli), *group(actual[0], clocks[0]),
                   *group(actual[1], clocks[1])], work)
-    assert b"Hello, " not in result.stdout and not state_lines(result.stderr), result
+    assert not state_lines(result.stderr), result
     for i, (expected, observed) in enumerate(zip(reference, actual)):
         assert Path(expected[3]).read_bytes() == Path(observed[3]).read_bytes()
         assert b"Hello, " in Path(observed[3]).read_bytes()
