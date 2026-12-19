@@ -12,6 +12,9 @@ px4bench is changed.
 The commands of this page were run as written on macOS (Apple silicon) and on WSL2 (Ubuntu 24.04), 2026-12-11
 ([Measured](#measured)).
 
+For the execution-boundary comparison with conventional SITL, classes of target-specific defects, and proposed
+before/after trials of upstream PX4 fixes, see [Beyond SITL: target-firmware regression testing](px4-regression-coverage.md).
+
 Two ways to give the firmware a vehicle:
 
 | | The vehicle | Sensors reach PX4 through | Page |

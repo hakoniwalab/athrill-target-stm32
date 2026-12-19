@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="850" viewBox="0 0 1280 850" role="img" aria-labelledby="title desc">
+  <title id="title">PX4 SITL vs Athrill STM32: different execution boundaries</title>
+  <desc id="desc">Standard PX4 Gazebo SITL runs a host-native POSIX build and bridges simulated sensor and actuator messages. Athrill runs the unmodified Cortex-M board ELF, including NuttX and native sensor and actuator drivers, against functional virtual STM32 peripherals and device models. Both can close the loop with physics. Athrill extends coverage to the modeled target firmware path, not all real hardware behavior.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="3.5" refY="3.5" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M0 0 L7 3.5 L0 7 Z" fill="#52647b"/></marker>
+    <style>
+      text { font-family: "DejaVu Sans", Arial, sans-serif; fill: #14263a; }
+      .head { font-size: 36px; font-weight: 700; letter-spacing: -0.8px; }
+      .sub { font-size: 19px; fill: #47586c; }
+      .colhead { font-size: 28px; font-weight: 700; }
+      .tag { font-size: 13px; font-weight: 700; letter-spacing: 1.2px; }
+      .layer { font-size: 21px; font-weight: 700; }
+      .small { font-size: 16px; fill: #40566a; }
+      .mid { font-size: 17px; font-weight: 600; }
+      .foot { font-size: 15px; fill: #47586c; }
+      .wire { stroke: #52647b; stroke-width: 2; marker-start: url(#arrow); marker-end: url(#arrow); }
+      .common { fill: #e7f0fb; stroke: #a9bfd7; stroke-width: 1.4; }
+      .target { fill: #fff1d8; stroke: #d99c3c; stroke-width: 1.4; }
+    </style>
+  </defs>
+  <rect width="1280" height="850" rx="20" fill="#fff"/>
+  <text x="42" y="51" class="head">Same flight logic. Different execution boundaries.</text>
+  <text x="43" y="82" class="sub">PX4 regression coverage with conventional Gazebo SITL and Athrill STM32 PILS</text>
+
+  <!-- Two matched lanes -->
+  <rect x="40" y="106" width="580" height="638" rx="16" fill="#f5f8fc" stroke="#b8c7d8" stroke-width="1.5"/>
+  <rect x="660" y="106" width="580" height="638" rx="16" fill="#f6faf9" stroke="#9fbfb8" stroke-width="1.5"/>
+  <text x="65" y="149" class="colhead">PX4 SITL</text>
+  <text x="685" y="149" class="colhead">Athrill STM32 PILS</text>
+  <text x="65" y="174" class="small">Host-native simulation build</text>
+  <text x="685" y="174" class="small">Unmodified board firmware (ARM ELF)</text>
+
+  <!-- Software execution envelopes -->
+  <rect x="64" y="195" width="532" height="258" rx="12" fill="#fff" stroke="#8da9c4" stroke-width="1.5"/>
+  <rect x="684" y="195" width="532" height="258" rx="12" fill="#fff" stroke="#cf9b48" stroke-width="1.7"/>
+  <text x="82" y="219" class="tag" fill="#426384">HOST PROCESS · e.g. LINUX / POSIX</text>
+  <text x="702" y="219" class="tag" fill="#875514">BOARD ELF · NUTTX / CORTEX-M7</text>
+  <rect x="82" y="234" width="496" height="71" rx="8" class="common"/>
+  <rect x="702" y="234" width="496" height="71" rx="8" class="common"/>
+  <text x="330" y="261" class="layer" text-anchor="middle">PX4 flight stack</text>
+  <text x="330" y="284" class="small" text-anchor="middle">Estimation · control · navigation · uORB</text>
+  <text x="950" y="261" class="layer" text-anchor="middle">PX4 flight stack</text>
+  <text x="950" y="284" class="small" text-anchor="middle">Estimation · control · navigation · uORB</text>
+  <path d="M330 309 V322 M950 309 V322" stroke="#52647b" stroke-width="1.6" fill="none"/>
+  <path d="M326 314 L330 307 L334 314 Z M326 317 L330 324 L334 317 Z M946 314 L950 307 L954 314 Z M946 317 L950 324 L954 317 Z" fill="#52647b"/>
+  <rect x="82" y="326" width="496" height="67" rx="8" class="common"/>
+  <text x="330" y="352" class="layer" text-anchor="middle">Simulation interface</text>
+  <text x="330" y="375" class="small" text-anchor="middle">Gazebo bridge · simulated sensor / actuator data</text>
+  <rect x="702" y="326" width="496" height="67" rx="8" class="target"/>
+  <text x="950" y="352" class="layer" text-anchor="middle">Native sensor &amp; actuator drivers</text>
+  <text x="950" y="375" class="small" text-anchor="middle">IMU FIFO · GPS · PWM / DShot</text>
+  <rect x="82" y="405" width="496" height="31" rx="6" fill="#edf2f8"/>
+  <text x="330" y="426" class="small" text-anchor="middle">Host OS / host CPU execution</text>
+  <rect x="702" y="405" width="496" height="31" rx="6" fill="#ffedcd"/>
+  <text x="950" y="426" class="small" text-anchor="middle">NuttX · board config · linker / RTOS resources</text>
+
+  <!-- Signal path cross-boundary -->
+  <path d="M950 457 V476" class="wire" fill="none"/>
+  <rect x="64" y="481" width="532" height="134" rx="10" fill="#f0f3f7" stroke="#98a8ba" stroke-dasharray="7 5" stroke-width="1.6"/>
+  <text x="330" y="509" class="tag" text-anchor="middle" style="fill:#536478">BYPASSED FOR THIS SENSOR / ACTUATOR PATH</text>
+  <text x="330" y="540" class="small" text-anchor="middle">Target NuttX startup and resource limits</text>
+  <text x="330" y="565" class="small" text-anchor="middle">STM32 registers · interrupts · DMA</text>
+  <text x="330" y="590" class="small" text-anchor="middle">Sensor chip registers · FIFO · ESC protocol</text>
+  <rect x="684" y="481" width="532" height="134" rx="10" class="target"/>
+  <text x="950" y="507" class="tag" text-anchor="middle" style="fill:#875514">ADDITIONAL TARGET EXECUTION PATH</text>
+  <text x="950" y="537" class="layer" text-anchor="middle">Athrill virtual MCU &amp; devices</text>
+  <text x="950" y="563" class="small" text-anchor="middle">ARM instructions · STM32 peripherals · IRQ / DMA</text>
+  <text x="950" y="588" class="small" text-anchor="middle">SPI / I²C / UART · IMU FIFO · SD card · ESC</text>
+  <!-- left bypass line routes around absent layer, right goes through models -->
+  <path d="M82 359 H53 V630 H330 V648" fill="none" stroke="#537ba3" stroke-width="2.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M950 619 V648" class="wire" fill="none"/>
+
+  <!-- Matched physics layer -->
+  <rect x="64" y="653" width="532" height="69" rx="9" fill="#e1f3ec" stroke="#91bca9" stroke-width="1.4"/>
+  <rect x="684" y="653" width="532" height="69" rx="9" fill="#e1f3ec" stroke="#91bca9" stroke-width="1.4"/>
+  <text x="330" y="681" class="layer" text-anchor="middle">Physics simulator</text>
+  <text x="330" y="704" class="small" text-anchor="middle">Vehicle motion and simulated sensors</text>
+  <text x="950" y="681" class="layer" text-anchor="middle">Physics simulator</text>
+  <text x="950" y="704" class="small" text-anchor="middle">Vehicle motion and simulated sensors</text>
+  <!-- Legend and boundary -->
+  <rect x="42" y="766" width="18" height="18" rx="4" class="common"/>
+  <text x="70" y="781" class="foot">Flight stack / simulation interface</text>
+  <rect x="393" y="766" width="18" height="18" rx="4" class="target"/>
+  <text x="421" y="781" class="foot">Additional target-specific coverage</text>
+  <rect x="788" y="766" width="18" height="18" rx="4" fill="#f0f3f7" stroke="#98a8ba" stroke-dasharray="4 3"/>
+  <text x="816" y="781" class="foot">Not in the standard SITL path</text>
+  <text x="42" y="814" class="foot">Functional device models only: not a proof of electrical behavior, bus timing, cache effects or flight safety.</text>
+</svg>
