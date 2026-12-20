@@ -68,6 +68,29 @@ The following are upstream issues and merged fixes selected using the above clas
 given (Trial B), they are **planned reproduction trials, not Athrill reproduction results**. Current model
 availability makes a trial plausible, not proven.
 
+### Dependency policy: open-source, headless regression tests
+
+The upstream PX4 CI trials must be reproducible from public, open-source components, with no dependency
+on Hakoniwa Drone PRO, the non-commercial Hakoniwa Drone binary distribution, or any other paid or private tool.
+This applies to commercial as well as non-commercial users of the regression tests.
+
+- **Driver and RTOS regressions:** use Athrill STM32 built from its open-source parts (athrill-target-stm32,
+  athrill-device and athrill-arm-common under the MIT License; the Athrill core under the TOPPERS License; sljit
+  under a two-clause BSD license), the unmodified PX4 board ELF,
+  and a public, open-source headless test harness. Prefer deterministic, scripted sensor inputs at the
+  existing device-model interface and capture native driver outputs or raw peripheral traces. Trials A and B
+  do not require a full flight or a physics engine; retain the actual firmware driver and protocol path.
+- **Closed-loop flight regressions, when needed:** use the open-source Gazebo backend and PX4 vehicle models
+  (see the headless route in [Gazebo](gazebo.md)). No PRO or non-commercial binary is required by this
+  intended CI path.
+- Publish the harness, input data/configurations, commands, dependency revisions and test evidence. A clean
+  CI worker must be able to fetch/build and run the test without a paid license, private repository,
+  proprietary runner or license key. Record this dependency check as part of the regression evidence.
+
+Existing Hakoniwa-based flight and px4bench demonstrations remain useful references, but are not required
+dependencies of these trials. Trial B's headless harness ([examples/px4-v6c-dshot-3d](../examples/px4-v6c-dshot-3d))
+meets this policy (see the Trial B result below); Trial A's harness still needs to be implemented and validated.
+
 ### Trial A — IMU FIFO scaling (C4): first candidate
 
 Upstream [PX4 PR #28134][imu-fix] fixes premature FIFO scaling changes in the Invensense
@@ -182,7 +205,8 @@ upstream defect, and to prevent that class of regression from returning.
    historical defect. Distinguish infrastructure/model failures from firmware assertion failures.
 6. Turn the fixed-build assertion into a bounded headless test that can run on a normal CI worker,
    returning nonzero for a real failed assertion, and preserving the evidence on failure. Report duration,
-   dependencies and any explicitly skipped checks. Keep hardware qualification for hardware-only behavior.
+   dependencies and any explicitly skipped checks. Verify the open-source dependency policy above on a clean worker.
+   Keep hardware qualification for hardware-only behavior.
 
 | Evidence (initial trial plan) | Conventional SITL, before / after | Athrill, before fix | Athrill, after fix |
 | --- | --- | --- | --- |
