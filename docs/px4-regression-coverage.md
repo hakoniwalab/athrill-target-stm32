@@ -64,9 +64,9 @@ paths**, not that every symptom is unique to PILS.
 
 ## 3. Historical PX4 regressions as trials
 
-The following are upstream issues and merged fixes selected using the above classes. They are
-**planned reproduction trials, not Athrill reproduction results**. Current model availability
-makes a trial plausible, not proven.
+The following are upstream issues and merged fixes selected using the above classes. Except where a result is
+given (Trial B), they are **planned reproduction trials, not Athrill reproduction results**. Current model
+availability makes a trial plausible, not proven.
 
 ### Dependency policy: open-source, headless regression tests
 
@@ -132,7 +132,41 @@ DShot 3D (reversible) mode. An intended stop could be transmitted as a throttle 
   (`DEVICE_CONFIG_DSHOT_ESC_FILE`, with the ESC fault hook disabled); neutral/deadband must transmit motor-stop command 0.
   The trace, not the model's motor thrust or a real motor's rotation, is the primary assertion.
 - **Expected outcome:** old firmware emits a nonzero throttle code at the affected input, fixed firmware
-  emits stop. Historical build and reversible setup compatibility are still to be checked.
+  emits stop.
+
+#### Trial B result (2026-12-20)
+
+Reproduced with [examples/px4-v6c-dshot-3d](../examples/px4-v6c-dshot-3d), headless, on athrill-device's
+`pixhawk6c-dshot` board (DShot ESCs, the vehicle at rest from the bench sensor source; no Hakoniwa, no physics
+engine, no plugin). The motor test (`actuator_test`, motor 1, with no thrust curve) holds each mixer output for 1 s;
+the ESC trace gives the value of every frame (all frames valid, the ESC fault hook passing them unchanged).
+
+| Input (mixer output) | Expected | v1.17.0 release | v1.17.0 + #26685 |
+| --- | --- | --- | --- |
+| 3D off, 1000 (control) | 1048 | 1048 | 1048 |
+| 3D on, deadband 1000..1000, 1000 | 0 | **1048** | 0 |
+| 3D on, deadband 950..1050, 949 | 98 | 98 | 98 |
+| 3D on, deadband 950..1050, 950 | 0 | **48** | 0 |
+| 3D on, deadband 950..1050, 1000 | 0 | **48** | 0 |
+| 3D on, deadband 950..1050, 1050 | 0 | **1098** | 0 |
+| 3D on, deadband 950..1050, 1051 | 1099 | 1099 | 1099 |
+| Assertion | | FAIL (3/7) | PASS (7/7) |
+
+The release sends a throttle code where it should stop: 1048 at the default single-point deadband (the exclusive
+upper bound leaves 1000 outside it) and 48 inside a deadband (the stop value goes through the throttle offset); the
+upper edge 1050 gives 1098 (again the exclusive bound). Outside the deadband and with 3D off both firmwares agree.
+
+- **Firmware:** the release ELF [px4-v1.17.0-fmu-v6c](https://github.com/hakoniwalab/athrill-target-stm32/releases/tag/px4-v1.17.0-fmu-v6c)
+  (PX4 v1.17.0 `d6f12ad`, SHA-256 `e192cd7937ae03252969b12f9339c9a7af2dd4725189235119ed2ddc4c2bd2c4`), and the same source with the two code changes of #26685
+  restated for v1.17.0 (`px4-26685-v1.17.0.patch`), built in `px4io/px4-dev:v1.17.0-beta1` by the example's
+  `build-px4.sh`. Built the same way without the patch, with the source at the release's build path, the firmware
+  equals the release ELF but for PX4's embedded build date (23 bytes).
+- **Repeats:** three runs each from a clean state (new F-RAM and SD images); the traces of the three runs are
+  byte-identical, on each firmware.
+- **SITL baseline:** N/A. The SITL build has no DShot driver (`boards/px4/sitl/default.px4board` has no
+  `CONFIG_DRIVERS_DSHOT`); the fmu-v6c build has it.
+- **Dependencies:** Athrill STM32, athrill-device, athrill-arm-common and sljit from source, the PX4 ELF, Python 3;
+  for the fixed ELF, Docker and PX4's public build image.
 
 ### Further candidates and limits
 
@@ -178,7 +212,7 @@ upstream defect, and to prevent that class of regression from returning.
 | --- | --- | --- | --- |
 | Ordinary flight/health baseline | Not run | Not run | Not run |
 | Trial A: IMU FIFO scale stability | N/A — native FIFO path absent | Pending; expect FAIL | Pending; expect PASS |
-| Trial B: raw DShot neutral frame | N/A — native DShot path absent | Pending; expect FAIL | Pending; expect PASS |
+| Trial B: raw DShot neutral frame | N/A — native DShot path absent | FAIL (3/7), 3 runs identical | PASS (7/7), 3 runs identical |
 
 For the existing starting point, [PX4 bench tests](px4bench.md) already documents how upstream px4bench
 runs on the unmodified board firmware on Athrill, including observed failures and skipped tests.

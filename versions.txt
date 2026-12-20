@@ -9,7 +9,7 @@ athrill-target-stm32 v1.1.0
 zephyr-samples v0.3.0
 athrill 9dfe1df1f4603b59b950c7be7a20a878d9c1ce0d
 athrill-arm-common fbfc3c9062afe6fcc51efa83b545dd11a6eb3e1d
-athrill-device c4cac0679078a9071f30393b536d43df630a4b6c
+athrill-device a344258c43271ebeec04cc9f922f2fb61722f1a8
 sljit 23d64b71b8f5fa51d774a01459770f7e1b68d371
 hakoniwa-drone-core v5.2.0
 px4bench d587638d0135bffb7413648d282f5f1cf8fc5e42
