@@ -88,8 +88,8 @@ This applies to commercial as well as non-commercial users of the regression tes
   proprietary runner or license key. Record this dependency check as part of the regression evidence.
 
 Existing Hakoniwa-based flight and px4bench demonstrations remain useful references, but are not required
-dependencies of these trials. The two minimal headless test harnesses still need to be implemented and
-validated; the policy is a test acceptance criterion, not a claim that the trials already run.
+dependencies of these trials. Trial B's headless harness ([examples/px4-v6c-dshot-3d](../examples/px4-v6c-dshot-3d))
+meets this policy (see the Trial B result below); Trial A's harness still needs to be implemented and validated.
 
 ### Trial A — IMU FIFO scaling (C4): first candidate
 
