@@ -71,10 +71,12 @@ makes a trial plausible, not proven.
 ### Dependency policy: open-source, headless regression tests
 
 The upstream PX4 CI trials must be reproducible from public, open-source components, with no dependency
-on Hakoniwa Drone PRO, the non-commercial Hakoniwa Drone binary distribution, or a private scenario runner.
+on Hakoniwa Drone PRO, the non-commercial Hakoniwa Drone binary distribution, or any other paid or private tool.
 This applies to commercial as well as non-commercial users of the regression tests.
 
-- **Driver and RTOS regressions:** use Athrill STM32 and athrill-device (MIT), the unmodified PX4 board ELF,
+- **Driver and RTOS regressions:** use Athrill STM32 built from its open-source parts (athrill-target-stm32,
+  athrill-device and athrill-arm-common under the MIT License; the Athrill core under the TOPPERS License; sljit
+  under a two-clause BSD license), the unmodified PX4 board ELF,
   and a public, open-source headless test harness. Prefer deterministic, scripted sensor inputs at the
   existing device-model interface and capture native driver outputs or raw peripheral traces. Trials A and B
   do not require a full flight or a physics engine; retain the actual firmware driver and protocol path.
