@@ -165,7 +165,10 @@ is over the 40 s of vehicle time after the take-off command (climb and hover), 3
 | PX4, Pixhawk 6C (DShot, no motor stop) | 6/6 | 1.11–1.13 | **1.47–1.52** |
 | ArduCopter, Pixhawk 6C (400 MHz) | 6/6 | 0.60–0.61 | **0.96–1.00** |
 
-2026-11-14, athrill-device 701fd49, athrill-target-stm32 4e36aa0. The Pixhawk 6C runs more instructions per
+2026-11-14, athrill-device 701fd49, athrill-target-stm32 4e36aa0. **The Pixhawk 4 rows were measured with one IMU:**
+since 2026-11-15 the Pixhawk 4 board also serves the BMI055, as the real board does, and the firmware does more work
+per second of flight. ArduCopter on the Pixhawk 4 with both IMUs flies at PENDING with the JIT and tick skip
+([docs/ardupilot.md](docs/ardupilot.md#results)); the other rows were not measured again. The Pixhawk 6C runs more instructions per
 second of flight (its H743 at 480 MHz for PX4, 400 MHz for ArduPilot, against the Pixhawk 4's 216 MHz), so its
 factor is lower for the same work per instruction. The PX4 6C row flies `examples/px4-v6c-hakoniwa-dshot` without
 the motor stop: it is the 6C flight example.
