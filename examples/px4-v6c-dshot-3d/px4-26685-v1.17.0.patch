@@ -1,0 +1,35 @@
+PX4 PR #26685 (https://github.com/PX4/PX4-Autopilot/pull/26685), "DShot 3D deadband", restated for PX4 v1.17.0
+(d6f12ad1c4f70ad3230afd7d86e971421e02fef4), whose DShot.cpp differs from main: the two code changes only,
+(1) send the motor stop command when the 3D scaling gives the disarm value, (2) include DSHOT_3D_DEAD_H in the
+deadband. PX4-Autopilot is BSD-3-Clause; the lines below are PX4's. Apply with: git apply px4-26685-v1.17.0.patch
+
+diff --git a/src/drivers/dshot/DShot.cpp b/src/drivers/dshot/DShot.cpp
+index 92fec8e76e..4e43a36908 100644
+--- a/src/drivers/dshot/DShot.cpp
++++ b/src/drivers/dshot/DShot.cpp
+@@ -406,8 +406,14 @@ bool DShot::updateOutputs(uint16_t outputs[MAX_ACTUATORS],
+ 				output = convert_output_to_3d_scaling(output);
+ 			}
+ 
+-			up_dshot_motor_data_set(i, math::min(output, static_cast<uint16_t>(DSHOT_MAX_THROTTLE)),
+-						telemetry_index == requested_telemetry_index);
++			// 3D deadzone: send motor stop to avoid MIN_throttle offset in up_dshot_motor_data_set
++			if (output == DSHOT_DISARM_VALUE) {
++				up_dshot_motor_command(i, DShot_cmd_motor_stop, telemetry_index == requested_telemetry_index);
++
++			} else {
++				up_dshot_motor_data_set(i, math::min(output, static_cast<uint16_t>(DSHOT_MAX_THROTTLE)),
++							telemetry_index == requested_telemetry_index);
++			}
+ 		}
+ 
+ 		telemetry_index += _mixing_output.isFunctionSet(i);
+@@ -436,7 +442,7 @@ uint16_t DShot::convert_output_to_3d_scaling(uint16_t output)
+ 	// This is in terms of DShot values, code below is in terms of actuator_output
+ 	// Direction 1) 48 is the slowest, 1047 is the fastest.
+ 	// Direction 2) 1049 is the slowest, 2047 is the fastest.
+-	if (output >= _param_dshot_3d_dead_l.get() && output < _param_dshot_3d_dead_h.get()) {
++	if (output >= _param_dshot_3d_dead_l.get() && output <= _param_dshot_3d_dead_h.get()) {
+ 		return DSHOT_DISARM_VALUE;
+ 	}
+ 
