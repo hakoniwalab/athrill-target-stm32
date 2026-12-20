@@ -193,34 +193,27 @@ own DShot driver runs unchanged, the timer DMA burst included ([docs/dshot.md](d
 
 ## ArduPilot, and a race with Renode
 
-ArduPilot also runs this firmware on Renode, so we compared the two on one Apple M2 Pro with the same ELF, the same
-IMU (Renode started with `--num-imus 1`), both halting at the idle loop, over virtual 20 to 80 s:
+ArduPilot also runs this firmware on Renode, so we compared the two on one Apple M2 Pro with the same ELF and the
+sensors of the real Pixhawk 4 on both (two IMUs, compass, barometer, GPS), three interleaved rounds, PENDING-DATE:
 
-| | Real-time factor |
-| --- | ---: |
-| Renode, ArduPilot's performance branch | 0.60 |
-| Athrill STM32, interpreter | 1.24 |
-| **Athrill STM32 with its JIT and tick skip** (below) | **2.27** |
+| Real-time factor | Renode, ArduPilot's performance branch | **Athrill STM32, JIT and tick skip** | Athrill against Renode |
+| --- | ---: | ---: | ---: |
+| No physics, virtual 20 to 80 s | PENDING | **PENDING** | PENDING |
+| Flying: take-off to 2.5 m and a 40 s hold, with physics | PENDING | **PENDING** | PENDING |
 
-Where the time goes, per virtual second:
-
-| | Renode | Athrill, JIT and tick skip |
-| --- | ---: | ---: |
-| Host time | 1.68 s | 0.44 s |
-| ... in the device models | 0.74 s | 0.11 s |
-| Device register accesses by the CPU | 0.76 M | 1.01 M |
-
+- With physics, each flies its own vehicle: Renode ArduPilot SITL's quad in a separate process, Athrill the
+  Hakoniwa Drone x500 inside its process. The flight script and its pass criterion are the same.
 - **Our reading:** the difference is the cost of each device access. Renode's device models are C#, behind its system
-  bus; Athrill's CPU and models are C on one thread, and an access is one function call.
-- Not the idle loop: Renode also halts at the firmware's `b .`. Not the time framework: 5% of Renode's emulation thread.
-- With its default three IMUs, Renode does about three times the SPI and DMA work and runs at 0.30; an earlier
-  version of this README compared against that.
+  bus; Athrill's CPU and models are C on one thread, and an access is one function call. Not the idle loop: Renode
+  also halts at the firmware's `b .`.
 - The PC traces of the two emulators agree on 411,627 of the 411,873 instructions that Renode traced from reset; they
   differ only where the firmware waits on hardware timing.
+- An earlier version of this README compared both with one IMU (Renode 0.60, Athrill 2.27, 2026-11-10 and 11); the
+  firmware does more work with the second IMU.
 
-[docs/ardupilot.md](docs/ardupilot.md) has the conditions, the profiles, the access counts and the commands to
-reproduce them. [docs/speed-and-fidelity.md](docs/speed-and-fidelity.md) describes how Athrill is made fast, what its
-device models leave out, and how a model can be made closer to the chip.
+[docs/ardupilot.md](docs/ardupilot.md) has every condition, the per-run figures, the profiles, the access counts and
+the commands to reproduce them. [docs/speed-and-fidelity.md](docs/speed-and-fidelity.md) describes how Athrill is made
+fast, what its device models leave out, and how a model can be made closer to the chip.
 
 ## Faster: a block JIT and tick skip
 

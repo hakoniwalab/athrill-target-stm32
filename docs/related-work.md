@@ -19,9 +19,9 @@ So, for ArduPilot, emulated firmware flying in closed loop with physics, through
 What differs here:
 - the **official binary** from firmware.ardupilot.org (ArduCopter V4.7.2, `Pixhawk4`), not a local build;
 - **external, general-purpose physics** (MuJoCo, the Hakoniwa Drone x500), not ArduPilot's own SITL dynamics;
-- **faster than real time**: RTF 1.16 to 1.26 while hovering (Apple M2 Pro, `DEVICE_CONFIG_SPIN_HALT`). On the
-  same ELF without physics and with the same IMU, Athrill runs 1.24 (interpreter) and 2.27 (JIT and tick skip)
-  against Renode's 0.60 ([ardupilot.md](ardupilot.md));
+- **faster than real time**: with the JIT and tick skip, Athrill flies the same take-off and hover at RTF PENDING,
+  against PENDING for Renode with ArduPilot's own physics, on one Apple M2 Pro with the same sensors on both
+  ([ardupilot.md](ardupilot.md#results));
 - the same emulator, physics and lockstep also fly **PX4** (below).
 
 ## PX4
