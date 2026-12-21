@@ -167,7 +167,7 @@ is over the 40 s of vehicle time after the take-off command (climb and hover), 3
 
 2026-11-14, athrill-device 701fd49, athrill-target-stm32 4e36aa0. **The Pixhawk 4 rows were measured with one IMU:**
 since 2026-11-15 the Pixhawk 4 board also serves the BMI055, as the real board does, and the firmware does more work
-per second of flight. ArduCopter on the Pixhawk 4 with both IMUs flies at PENDING with the JIT and tick skip
+per second of flight. ArduCopter on the Pixhawk 4 with both IMUs flies at 1.31 with the JIT and tick skip
 ([docs/ardupilot.md](docs/ardupilot.md#results)); the other rows were not measured again. The Pixhawk 6C runs more instructions per
 second of flight (its H743 at 480 MHz for PX4, 400 MHz for ArduPilot, against the Pixhawk 4's 216 MHz), so its
 factor is lower for the same work per instruction. The PX4 6C row flies `examples/px4-v6c-hakoniwa-dshot` without
@@ -197,12 +197,12 @@ own DShot driver runs unchanged, the timer DMA burst included ([docs/dshot.md](d
 ## ArduPilot, and a race with Renode
 
 ArduPilot also runs this firmware on Renode, so we compared the two on one Apple M2 Pro with the same ELF and the
-sensors of the real Pixhawk 4 on both (two IMUs, compass, barometer, GPS), three interleaved rounds, PENDING-DATE:
+sensors of the real Pixhawk 4 on both (two IMUs, compass, barometer, GPS), three interleaved rounds, 2026-12-21:
 
 | Real-time factor | Renode, ArduPilot's performance branch | **Athrill STM32, JIT and tick skip** | Athrill against Renode |
 | --- | ---: | ---: | ---: |
-| No physics, virtual 20 to 80 s | PENDING | **PENDING** | PENDING |
-| Flying: take-off to 2.5 m and a 40 s hold, with physics | PENDING | **PENDING** | PENDING |
+| No physics, virtual 20 to 80 s | 0.43 | **1.47** | 3.4x |
+| Flying: take-off to 2.5 m and a 40 s hold, with physics | 0.39 | **1.31** | 3.3x |
 
 - With physics, each flies its own vehicle: Renode ArduPilot SITL's quad in a separate process, Athrill the
   Hakoniwa Drone x500 inside its process. The flight script and its pass criterion are the same.

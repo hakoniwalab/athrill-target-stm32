@@ -7,7 +7,7 @@ emulators can be compared on the same ELF.
 
 ## Results
 
-Measured PENDING-DATE on one Apple M2 Pro, on AC power, one emulator at a time, in three interleaved rounds
+Measured 2026-12-21 on one Apple M2 Pro, on AC power, one emulator at a time, in three interleaved rounds
 ([Conditions](#conditions), [Reproduce](#reproduce)). Both emulators run the same ELF and serve the sensors of the
 real Pixhawk 4: the ICM-20689 and BMI055 IMUs, the IST8310 compass, the MS5611 barometer and a u-blox GPS
 ([The peripherals](#the-peripherals)). Athrill runs with its block JIT and tick skip.
@@ -17,8 +17,8 @@ MAVLink stream requests. The real-time factor (RTF) is measured over virtual 20 
 
 | | Run 1 | Run 2 | Run 3 | Mean | Against Renode |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Renode, ArduPilot's performance branch | PENDING | PENDING | PENDING | PENDING | |
-| **Athrill STM32, block JIT and tick skip** | PENDING | PENDING | PENDING | **PENDING** | **PENDING** |
+| Renode, ArduPilot's performance branch | 0.418 | 0.422 | 0.442 | 0.427 | |
+| **Athrill STM32, block JIT and tick skip** | 1.416 | 1.502 | 1.497 | **1.472** | **3.4x** |
 
 **With physics, flying.** The same `fly.py` ([examples/ardupilot-hakoniwa](../examples/ardupilot-hakoniwa/)) arms the
 vehicle in GUIDED, takes off to 2.5 m and holds for 40 s; it passes if the altitude stays within 0.3 m of the target
@@ -26,14 +26,18 @@ in the last 10 s. The RTF is over the 40 s of vehicle time after the take-off co
 
 | | Physics | Run 1 | Run 2 | Run 3 | Mean | Against Renode | Last 10 s |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| Renode, ArduPilot's performance branch | ArduPilot SITL's quad, a separate process in lockstep over TCP (`renode-physics`) | PENDING | PENDING | PENDING | PENDING | | PENDING |
-| **Athrill STM32, block JIT and tick skip** | Hakoniwa Drone's x500 in MuJoCo, inside the Athrill process | PENDING | PENDING | PENDING | **PENDING** | **PENDING** | PENDING |
+| Renode, ArduPilot's performance branch | ArduPilot SITL's quad, a separate process in lockstep over TCP (`renode-physics`) | 0.40 | 0.38 | 0.40 | 0.39 | | 2.50 to 2.52 m |
+| **Athrill STM32, block JIT and tick skip** | Hakoniwa Drone's x500 in MuJoCo, inside the Athrill process | 1.31 | 1.31 | 1.32 | **1.31** | **3.3x** | 2.48 to 2.52 m |
 
-- **What the physics costs.** PENDING
+- **What the physics costs.** Flying with physics is 11 % slower than at rest without it on Athrill (1.47 to 1.31)
+  and 8 % slower on Renode (0.427 to 0.39). The two rows are not the same work: the flying firmware also runs its
+  controllers and the motor outputs, and each emulator has its own physics.
 - **The vehicles differ.** Renode flies ArduPilot SITL's quad with [its parameters](../examples/ardupilot-bench/renode/copter-physics.parm);
   Athrill flies Hakoniwa Drone's x500 with [its parameters](../examples/ardupilot-hakoniwa/x500-hakoniwa-ardupilot.parm).
   The flight task and its pass criterion are the same; the dynamics, the tuning and the cost of a physics step are not.
 - **Renode needed one change to fly** in ArduPilot's own tooling: see [Renode with physics](#renode-with-physics).
+  Without it the motors get no thrust: in a first round on 2026-12-21, with the change missing from our checkout,
+  Renode's vehicle stayed on the ground in all three flights.
   ArduPilot's own tests fly Renode with physics on other boards; this setup is ours, for the Pixhawk 4 without its
   IOMCU.
 - **Instructions.** Both emulators executed the firmware along the same path,
@@ -54,7 +58,7 @@ Before the Athrill Pixhawk 4 board gained the BMI055, both emulators were compar
 | Athrill STM32, block JIT and tick skip | 2.27 | 3.8x |
 
 - The firmware does more work with two IMUs. Athrill executed 2,772,625,818 instructions from virtual 20 to 80 s
-  with one IMU, and PENDING with both; Renode with its default three IMUs ran at 0.30 then.
+  with one IMU, and 4,371,453,093 with both; Renode with its default three IMUs ran at 0.30 then.
 - Athrill's three configurations gave bit-identical MAVLink output and the same number of instructions.
 - The profiles and access counts below are from this measurement.
 
@@ -164,7 +168,45 @@ No ArduPilot, ChibiOS or Renode code is in this repository.
 
 ### Raw results
 
-PENDING: the output of `compare.sh`, with the date, power source and load average of each measurement.
+The output of `compare.sh` (Renode's connection retries while it boots removed). The load average rose to about 7
+during round 2's Athrill flight and round 3's Renode run; those runs are not the slowest of their kind.
+
+```text
+## round 1
+# 2026-12-21 08:46:33 'AC Power' load 1.75 2.17 2.43
+renode run1 virtual 20.23->80.23 s in 143.42 s wall: RTF 0.418
+# 2026-12-21 08:49:38 'AC Power' load 2.11 2.25 2.41
+  4320000000 clocks: steps=1197397290
+  17280000000 clocks: steps=5568850383
+athrill run1 wall 20 s: 11.46 s, 80 s: 53.84 s: RTF 1.416
+# 2026-12-21 08:50:44 'AC Power' load 1.76 2.11 2.35
+renode fly run1: RTF 0.40 over the hold max 2.52 m, last 10 s 2.50 to 2.52 m (target 2.5 m) PASS 
+# 2026-12-21 08:54:40 'AC Power' load 2.15 2.33 2.39
+athrill fly run1: RTF 1.31 over the hold max 2.51 m, last 10 s 2.48 to 2.51 m (target 2.5 m) PASS 
+## round 2
+# 2026-12-21 08:55:41 'AC Power' load 2.36 2.35 2.40
+renode run1 virtual 20.22->80.22 s in 142.30 s wall: RTF 0.422
+# 2026-12-21 08:58:46 'AC Power' load 3.25 2.90 2.62
+  4320000000 clocks: steps=1197397290
+  17280000000 clocks: steps=5568850383
+athrill run1 wall 20 s: 11.32 s, 80 s: 51.26 s: RTF 1.502
+# 2026-12-21 08:59:49 'AC Power' load 2.71 2.84 2.62
+renode fly run1: RTF 0.38 over the hold max 2.53 m, last 10 s 2.50 to 2.51 m (target 2.5 m) PASS 
+# 2026-12-21 09:03:45 'AC Power' load 7.22 4.61 3.38
+athrill fly run1: RTF 1.31 over the hold max 2.52 m, last 10 s 2.49 to 2.52 m (target 2.5 m) PASS 
+## round 3
+# 2026-12-21 09:04:47 'AC Power' load 6.64 4.89 3.57
+renode run1 virtual 20.23->80.23 s in 135.69 s wall: RTF 0.442
+# 2026-12-21 09:07:43 'AC Power' load 4.78 5.08 3.91
+  4320000000 clocks: steps=1197397290
+  17280000000 clocks: steps=5568850383
+athrill run1 wall 20 s: 11.30 s, 80 s: 51.39 s: RTF 1.497
+# 2026-12-21 09:08:46 'AC Power' load 5.49 5.28 4.07
+renode fly run1: RTF 0.40 over the hold max 2.52 m, last 10 s 2.50 to 2.51 m (target 2.5 m) PASS 
+# 2026-12-21 09:12:34 'AC Power' load 3.70 4.64 4.11
+athrill fly run1: RTF 1.32 over the hold max 2.52 m, last 10 s 2.48 to 2.51 m (target 2.5 m) PASS 
+# 2026-12-21 09:13:36 'AC Power' load 3.79 4.42 4.06
+```
 
 ### Earlier conditions and runs (2026-11-10 and 11)
 
@@ -192,7 +234,8 @@ Devicetree, the Athrill interpreter measured 1.583 on this workload, and Renode 
     at 80;
   - the RTF is 60 s divided by the difference of their wall times;
   - both runs execute the same instructions between the two points, because
-    Athrill is deterministic: PENDING with both IMUs (2,772,625,818 with one IMU in November).
+    Athrill is deterministic: 4,371,453,093 with both IMUs, the same in all three rounds (2,772,625,818 with one IMU
+    in November).
 - **Renode:** wall time against `time_boot_ms` in ArduPilot's own MAVLink
   messages.
 - **Flying, both:** `fly.py` prints the RTF of the hold: the vehicle time of the 40 s after the take-off command over
@@ -213,7 +256,9 @@ the firmware runs the same work whatever the setting: 2.14 M device accesses per
 | IOMCU | none (`BRD_IO_ENABLE=0`) | modelled, unused with `BRD_IO_ENABLE=0` | modelled |
 | microSD | yes | yes | yes |
 
-PENDING: which of these the firmware detected in each emulator, from its boot messages.
+The firmware found the same set in both, from its own messages during the flights: two IMUs (`EKF3 IMU0` and
+`IMU1` initialised), the compass (`EKF3 IMU0 MAG0` yaw alignment), the barometer (`Barometer 1 calibration
+complete`) and the u-blox GPS (`EKF3 IMU0 is using GPS`; Athrill also prints `GPS 1: detected u-blox`).
 
 In November, before the Athrill board gained the BMI055, Renode was started with `--num-imus 1` (the ICM-20689 only).
 With its defaults Renode serves three IMUs, and ArduPilot reads every IMU it finds: about three times the SPI and DMA
@@ -483,11 +528,11 @@ tools/resync_pc_trace.py examples/ardupilot-bench/athrill-pc-trace.txt renode-pc
 
 All figures on this page were measured on one Mac:
 
-| | PENDING-DATE (Results) | 2026-11-10 and 11 (Earlier) |
+| | 2026-12-21 (Results) | 2026-11-10 and 11 (Earlier) |
 | --- | --- | --- |
 | Machine | Apple M2 Pro, on AC power | Apple M2 Pro |
-| OS | PENDING | macOS 27.2 |
-| Athrill STM32 | `build-fast/athrill3`, Release, at [versions.txt](../versions.txt): athrill-target-stm32 PENDING, athrill `9dfe1df`, athrill-arm-common `fbfc3c9`, athrill-device `c4cac06`, sljit `23d64b7` | `athrill3` and `build-fast/athrill3`, Release, with athrill `a63d4cd`, athrill-arm-common `60d8098`, athrill-device `ab4de28` |
+| OS | macOS 27.2.1 | macOS 27.2 |
+| Athrill STM32 | `build-fast/athrill3`, Release, at [versions.txt](../versions.txt): athrill-target-stm32 `98f0522`, athrill `9dfe1df`, athrill-arm-common `fbfc3c9`, athrill-device `a344258`, sljit `23d64b7` | `athrill3` and `build-fast/athrill3`, Release, with athrill `a63d4cd`, athrill-arm-common `60d8098`, athrill-device `ab4de28` |
 | Hakoniwa Drone | v5.2.0 release (macOS), in process | not used |
 | Renode | ArduPilot's `pr-arudpilot-am32-perf` (`fbea4f40`), `perf_patches` applied, built for arm64 on .NET 10 (`net10.0`), Release | the same |
 | ArduPilot (for Renode's `Tools/renode` and `renode-physics`) | `f6f7ff2` (2026-12-01), with the `output_offset` change of [Renode with physics](#renode-with-physics) | `921002b`; `bc544bf` for the trace |

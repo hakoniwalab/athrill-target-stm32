@@ -472,7 +472,7 @@ over the 40 s of vehicle time after the take-off command, climb and hover. Every
 
 The Pixhawk 4 rows were measured with one IMU. Since 2026-11-15 the Pixhawk 4 board also serves the BMI055, as the
 real board does, and the firmware does more work per second of flight. ArduCopter on the Pixhawk 4 with both IMUs
-flies at PENDING with the JIT and tick skip ([ardupilot.md](ardupilot.md#results)); the other rows were not measured
+flies at 1.31 with the JIT and tick skip ([ardupilot.md](ardupilot.md#results)); the other rows were not measured
 again.
 
 ## How it is set up

@@ -18,12 +18,17 @@ RUNS=${4:-3}
 now() { python3 -c 'import time; print("%.3f" % time.time())'; }
 wall() {	# clock-limit -> wall seconds; prints the instruction count to stderr
 	T0=$(now)
+	# athrill3 exits with status 1 at its clock limit: check that it stopped there instead.
 	if [ -n "$EXTRA" ]; then
-		sh "$HERE/run-full.sh" "$ELF" "$1" "$ATHRILL" "$EXTRA" > "$HERE/bench-athrill-$1.log" 2>&1
+		sh "$HERE/run-full.sh" "$ELF" "$1" "$ATHRILL" "$EXTRA" > "$HERE/bench-athrill-$1.log" 2>&1 || true
 	else
-		sh "$HERE/run-full.sh" "$ELF" "$1" "$ATHRILL" > "$HERE/bench-athrill-$1.log" 2>&1
+		sh "$HERE/run-full.sh" "$ELF" "$1" "$ATHRILL" > "$HERE/bench-athrill-$1.log" 2>&1 || true
 	fi
 	T1=$(now)
+	if ! grep -a -q "EXIT for timeout($1)" "$HERE/bench-athrill-$1.log"; then
+		echo "athrill did not run to its clock limit $1; see $HERE/bench-athrill-$1.log" >&2
+		exit 1
+	fi
 	echo "  $1 clocks: $(grep -a -o 'steps=[0-9]*' "$HERE/bench-athrill-$1.log" | tail -1)" >&2
 	python3 -c "print('%.2f' % ($T1 - $T0))"
 }

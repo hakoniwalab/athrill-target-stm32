@@ -6,7 +6,8 @@
 #   4. Athrill, with physics, fly.py (fly-athrill.sh)
 # and logs the date, the power source and the load average before each step.
 # Usage: compare.sh <ardupilot-checkout> <renode> <arducopter.elf> <athrill3> <libhako_sensor_device_inproc> [rounds]
-# Set HAKO_DRONE_ROOT as for fly-athrill.sh. Athrill runs with the JIT and tick skip.
+# Set HAKO_DRONE_ROOT as for fly-athrill.sh, and ATHRILL_DEVICE_DIR unless athrill-device is cloned next to this
+# repository (the board files come from there). Athrill runs with the JIT and tick skip.
 set -e
 if [ $# -lt 5 ]; then
 	echo "usage: $0 <ardupilot-checkout> <renode> <arducopter.elf> <athrill3> <libhako_sensor_device_inproc> [rounds]" >&2
