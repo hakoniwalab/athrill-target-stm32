@@ -165,7 +165,10 @@ is over the 40 s of vehicle time after the take-off command (climb and hover), 3
 | PX4, Pixhawk 6C (DShot, no motor stop) | 6/6 | 1.11–1.13 | **1.47–1.52** |
 | ArduCopter, Pixhawk 6C (400 MHz) | 6/6 | 0.60–0.61 | **0.96–1.00** |
 
-2026-11-14, athrill-device 701fd49, athrill-target-stm32 4e36aa0. The Pixhawk 6C runs more instructions per
+2026-11-14, athrill-device 701fd49, athrill-target-stm32 4e36aa0. **The Pixhawk 4 rows were measured with one IMU:**
+since 2026-11-15 the Pixhawk 4 board also serves the BMI055, as the real board does, and the firmware does more work
+per second of flight. ArduCopter on the Pixhawk 4 with both IMUs flies at 1.31 with the JIT and tick skip
+([docs/ardupilot.md](docs/ardupilot.md#results)); the other rows were not measured again. The Pixhawk 6C runs more instructions per
 second of flight (its H743 at 480 MHz for PX4, 400 MHz for ArduPilot, against the Pixhawk 4's 216 MHz), so its
 factor is lower for the same work per instruction. The PX4 6C row flies `examples/px4-v6c-hakoniwa-dshot` without
 the motor stop: it is the 6C flight example.
@@ -193,34 +196,27 @@ own DShot driver runs unchanged, the timer DMA burst included ([docs/dshot.md](d
 
 ## ArduPilot, and a race with Renode
 
-ArduPilot also runs this firmware on Renode, so we compared the two on one Apple M2 Pro with the same ELF, the same
-IMU (Renode started with `--num-imus 1`), both halting at the idle loop, over virtual 20 to 80 s:
+ArduPilot also runs this firmware on Renode, so we compared the two on one Apple M2 Pro with the same ELF and the
+sensors of the real Pixhawk 4 on both (two IMUs, compass, barometer, GPS), three interleaved rounds, 2026-12-21:
 
-| | Real-time factor |
-| --- | ---: |
-| Renode, ArduPilot's performance branch | 0.60 |
-| Athrill STM32, interpreter | 1.24 |
-| **Athrill STM32 with its JIT and tick skip** (below) | **2.27** |
+| Real-time factor | Renode, ArduPilot's performance branch | **Athrill STM32, JIT and tick skip** | Athrill against Renode |
+| --- | ---: | ---: | ---: |
+| No physics, virtual 20 to 80 s | 0.43 | **1.47** | 3.4x |
+| Flying: take-off to 2.5 m and a 40 s hold, with physics | 0.39 | **1.31** | 3.3x |
 
-Where the time goes, per virtual second:
-
-| | Renode | Athrill, JIT and tick skip |
-| --- | ---: | ---: |
-| Host time | 1.68 s | 0.44 s |
-| ... in the device models | 0.74 s | 0.11 s |
-| Device register accesses by the CPU | 0.76 M | 1.01 M |
-
+- With physics, each flies its own vehicle: Renode ArduPilot SITL's quad in a separate process, Athrill the
+  Hakoniwa Drone x500 inside its process. The flight script and its pass criterion are the same.
 - **Our reading:** the difference is the cost of each device access. Renode's device models are C#, behind its system
-  bus; Athrill's CPU and models are C on one thread, and an access is one function call.
-- Not the idle loop: Renode also halts at the firmware's `b .`. Not the time framework: 5% of Renode's emulation thread.
-- With its default three IMUs, Renode does about three times the SPI and DMA work and runs at 0.30; an earlier
-  version of this README compared against that.
+  bus; Athrill's CPU and models are C on one thread, and an access is one function call. Not the idle loop: Renode
+  also halts at the firmware's `b .`.
 - The PC traces of the two emulators agree on 411,627 of the 411,873 instructions that Renode traced from reset; they
   differ only where the firmware waits on hardware timing.
+- An earlier version of this README compared both with one IMU (Renode 0.60, Athrill 2.27, 2026-11-10 and 11); the
+  firmware does more work with the second IMU.
 
-[docs/ardupilot.md](docs/ardupilot.md) has the conditions, the profiles, the access counts and the commands to
-reproduce them. [docs/speed-and-fidelity.md](docs/speed-and-fidelity.md) describes how Athrill is made fast, what its
-device models leave out, and how a model can be made closer to the chip.
+[docs/ardupilot.md](docs/ardupilot.md) has every condition, the per-run figures, the profiles, the access counts and
+the commands to reproduce them. [docs/speed-and-fidelity.md](docs/speed-and-fidelity.md) describes how Athrill is made
+fast, what its device models leave out, and how a model can be made closer to the chip.
 
 ## Faster: a block JIT and tick skip
 

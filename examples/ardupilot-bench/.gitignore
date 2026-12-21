@@ -1,10 +1,6 @@
-fram.bin
-mavlink-full.raw
-mavlink-request.raw
-sd.img
-athrill-pc-trace.txt
-mavlink.raw
-device_config-run.txt
-device_config-full-run.txt
-device_config-trace-run.txt
-check.log
+# written by bench-athrill.sh, fly-athrill.sh, compare.sh and renode/*.sh
+bench-athrill-*.log
+fast.txt
+work-fly/
+renode/state/
+renode/state-fly/

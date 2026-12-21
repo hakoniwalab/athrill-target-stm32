@@ -470,6 +470,11 @@ over the 40 s of vehicle time after the take-off command, climb and hover. Every
 | PX4, Pixhawk 6C (`px4-v6c-hakoniwa-dshot`, no stop) | 1.13, 1.12, 1.11 | 1.52, 1.51, 1.47 |
 | ArduCopter, Pixhawk 6C | 0.60, 0.61, 0.61 | 0.96, 1.00, 0.97 |
 
+The Pixhawk 4 rows were measured with one IMU. Since 2026-11-15 the Pixhawk 4 board also serves the BMI055, as the
+real board does, and the firmware does more work per second of flight. ArduCopter on the Pixhawk 4 with both IMUs
+flies at 1.31 with the JIT and tick skip ([ardupilot.md](ardupilot.md#results)); the other rows were not measured
+again.
+
 ## How it is set up
 
 - **Memory**: ROM 0x08000000 2048 KB, RAM 0x20000000 512 KB (`memory.txt`).
