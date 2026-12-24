@@ -18,7 +18,7 @@ with its RTOS, interrupts, DMA and drivers. Nothing is rebuilt for the host.
 
 | You want to | You need | Go to |
 | --- | --- | --- |
-| **Fly PX4 and watch it in 3D in [Hawkeye](https://github.com/PX4/Hawkeye)**, or from QGroundControl | one download, no build (macOS, Linux, Windows) | [PX4 and Hakoniwa quickstart](docs/px4-hakoniwa-quickstart.md) |
+| **Fly PX4 and watch it in 3D in [Hawkeye](https://github.com/PX4/Hawkeye)**, or from QGroundControl | one download, no build (macOS, Linux, WSL2 on Windows) | [PX4 and Hakoniwa quickstart](docs/px4-hakoniwa-quickstart.md) |
 | See the vehicle's true motion in a browser next to Hawkeye, with Hakoniwa Drone or Gazebo physics | a Business Pack Recipe that builds it (macOS, WSL2) | [Fly in Hakoniwa](#fly-in-hakoniwa-processor-in-the-loop) |
 | Run PX4 SIH, Zephyr or ArduPilot without Hakoniwa | the release `athrill3` | [Try it in two minutes](#try-it-in-two-minutes) |
 | Understand what board-firmware regression tests can cover beyond SITL | architecture comparison and upstream PX4 trial plan | [Beyond SITL: target-firmware regression testing](docs/px4-regression-coverage.md) |

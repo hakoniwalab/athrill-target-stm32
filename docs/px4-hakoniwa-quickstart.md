@@ -11,7 +11,7 @@ configures the board to send MAVLink telemetry to your viewer. You can run it wi
 - **macOS arm64 (Apple silicon).** The bundled Hakoniwa Drone v5.2.0 libraries currently require macOS 27.2
   or later.
 - **Linux x86-64.** Ubuntu 24.04, including Ubuntu 24.04 in WSL2.
-- **Windows 11 x64.** Use PowerShell and make sure the `py` launcher is available.
+- **Windows.** A native Windows archive is not provided. Use the Linux archive in Ubuntu 24.04 on WSL2.
 - **Python 3.12 or later** and about 1 GiB of free disk space for the SD card image.
 - **Viewer.** Install [PX4 Hawkeye](https://github.com/PX4/Hawkeye/releases). You can also use
   [QGroundControl](https://docs.qgroundcontrol.com/Stable_V5.1/en/qgc-user-guide/getting_started/download_and_install.html).
@@ -39,15 +39,6 @@ sha256sum -c 'athrill-px4-hakoniwa-v1.1.0-linux-x86_64.tar.xz.sha256'
 
 On macOS and Linux, continue when the check prints `OK`.
 
-**Windows PowerShell**
-
-```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath 'athrill-px4-hakoniwa-v1.1.0-windows-x64.zip'
-```
-
-Open `athrill-px4-hakoniwa-v1.1.0-windows-x64.zip.sha256` in a text editor. Continue if the printed hash matches
-the first value in the file. Hexadecimal letter case can differ.
-
 ## 4. Unpack and run
 
 **macOS**
@@ -74,20 +65,6 @@ On macOS, Linux, and WSL2, start the launcher from the unpacked folder.
 
 ```sh
 python3 run.py
-```
-
-**Windows PowerShell**
-
-```powershell
-Expand-Archive -LiteralPath 'athrill-px4-hakoniwa-v1.1.0-windows-x64.zip' -DestinationPath .
-```
-
-```powershell
-Set-Location -LiteralPath 'athrill-px4-hakoniwa-v1.1.0-windows-x64'
-```
-
-```powershell
-py run.py
 ```
 
 The first launch creates `sd.img` and saves the x500 parameters in `fram.bin`. Allow a few minutes for the first
@@ -162,12 +139,6 @@ To have the launcher request takeoff and retry if PX4 denies it, start the simul
 
 ```sh
 python3 run.py --takeoff
-```
-
-On Windows, use PowerShell.
-
-```powershell
-py run.py --takeoff
 ```
 
 Press **Ctrl+C** in the terminal to stop the simulation.
