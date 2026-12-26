@@ -190,6 +190,11 @@ if(ATHRILL_STM32_COVERAGE)
   target_link_options(athrill3 PRIVATE -fprofile-instr-generate)
 endif()
 install(TARGETS athrill3 RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+# The same as a library, for athrill3 --machine --cpu (docs/multi-instance.md in the core).
+if(ATHRILL_BUILD_CPU_MODULE)
+  athrill_add_cpu_module(athrill-cpu-stm32 ${STM32_EXECUTABLE_LIBRARIES})
+  stm32_target(athrill-cpu-stm32)
+endif()
 
 if(BUILD_TESTING)
   add_test(NAME athrill3-usage COMMAND athrill3)

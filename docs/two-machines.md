@@ -109,6 +109,13 @@ Each machine has its own configuration file, F-RAM and SD card. What tells the t
 - **Real time**: `DEBUG_FUNC_REAL_TIME 1` in both files paces the run for the ground stations. Without it the two
   machines run as fast as the host allows.
 
+## Beside another CPU
+
+`-DATHRILL_BUILD_CPU_MODULE=ON` with the multi-instance option also builds `athrill-cpu-stm32.so`. With
+`--machine --cpu athrill-cpu-stm32.so`, the `athrill3` of another target runs these boards beside its own machines, in
+one process. In the same way this `athrill3` takes the CPU module of another target, such as an Armv8-A computer with
+Linux ([docs/multi-instance.md](https://github.com/toppers/athrill/blob/master/docs/multi-instance.md) in the core).
+
 ## Limits
 
 - The machines share the aircraft world and nothing else.
