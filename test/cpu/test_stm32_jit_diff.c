@@ -1528,9 +1528,91 @@ static uint32 random32(void)
 	return (uint32)(random_state >> 16);
 }
 
-static void test_random(void)
+static uint64 translated_after(PersistentPair *pair, const char *name, uint32 base, uint32 runs, uint64 budget)
+{
+	ThumbJitDiffStats stats;
+	uint32 i;
+
+	for (i = 0U; i < runs; i++) {
+		persistent_set_pc(pair, base);
+		persistent_call(pair, name, budget);
+	}
+	thumb_jit_diff_get_stats(&stats);
+	return stats.translated;
+}
+
+static void expect_translated(const char *name, uint64 translated, uint64 expected)
+{
+	checks++;
+	if (translated != expected) {
+		printf("FAIL %s: %llu blocks translated, expected %llu\n", name, (unsigned long long)translated,
+			(unsigned long long)expected);
+		failures++;
+	}
+}
+
+/* Only a place the core arrives at often becomes a block: straight code, then a loop at its end. */
+static void test_threshold(void)
+{
+	TargetCoreType core;
+	PersistentPair pair;
+	uint32 base = CODE_BASE + 0x2C00U;
+	uint32 pc = base;
+	uint32 loop;
+	uint32 i;
+
+	for (i = 0U; i < 40U; i++) {
+		put16(pc, add_i8(i % 3U, 1U)); pc += 2U;
+	}
+	put16(pc, mov_i(3U, 5U)); pc += 2U;
+	loop = pc;
+	put16(pc, add_i8(4U, 1U)); pc += 2U;
+	put16(pc, sub_i8(3U, 1U)); pc += 2U;
+	put16(pc, 0xD1FCU); pc += 2U;			/* BNE loop */
+	put16(pc, 0xE7FEU);				/* B . */
+	thumb_jit_diff_set_threshold(8U);
+	init_core(&core, base);
+	/* one run arrives at base, the loop (four times back) and the B . after it; not at the other 41 places */
+	persistent_begin(&pair, &core);
+	expect_translated("threshold: one run", translated_after(&pair, "threshold", base, 1U, 100U), 0U);
+	/* the loop has had 8 arrivals after two runs: translated in the third, base not yet */
+	expect_translated("threshold: two runs", translated_after(&pair, "threshold", base, 1U, 100U), 0U);
+	expect_translated("threshold: three runs", translated_after(&pair, "threshold", base, 1U, 100U), 1U);
+	/* base is hot from the ninth run on */
+	expect_translated("threshold: eight runs", translated_after(&pair, "threshold", base, 5U, 100U), 1U);
+	/* and no more: the code after base's 32 instructions, and the B . */
+	(void)translated_after(&pair, "threshold", base, 40U, 100U);
+	expect_translated("threshold: hot", translated_after(&pair, "threshold", base, 40U, 100U), 4U);
+	/* a budget too short for any block makes none, however often */
+	persistent_begin(&pair, &core);
+	expect_translated("threshold: short budget", translated_after(&pair, "threshold", loop, 100U, 31U), 0U);
+	expect_translated("threshold: budget for a block", translated_after(&pair, "threshold", loop, 20U, 32U), 1U);
+	/* a run that starts where the one before it stopped, among cold code, arrives there: the only block */
+	persistent_begin(&pair, &core);
+	for (i = 0U; i < 20U; i++) {
+		(void)translated_after(&pair, "threshold", base, 1U, 3U);
+		persistent_call(&pair, "threshold", 50U);
+	}
+	expect_translated("threshold: a run goes on", translated_after(&pair, "threshold", base, 1U, 3U), 1U);
+	/* new code starts cold */
+	persistent_begin(&pair, &core);
+	(void)translated_after(&pair, "threshold", base, 7U, 45U);
+	thumb_invalidate_code(&cache_owner, ROM_BASE, ROM_SIZE);
+	expect_translated("threshold: code changed", translated_after(&pair, "threshold", base, 7U, 41U), 0U);
+	/* 0: at once */
+	thumb_jit_diff_set_threshold(0U);
+	persistent_begin(&pair, &core);
+	(void)translated_after(&pair, "threshold", base, 1U, 100U);
+	checks++;
+	if (translated_after(&pair, "threshold", base, 1U, 100U) == 0U) {
+		printf("FAIL threshold 0: nothing translated\n"); failures++;
+	}
+}
+
+static void test_random(uint32 threshold, uint32 calls, uint32 longest)
 {
 	const uint64 seed = random_state;
+	thumb_jit_diff_set_threshold(threshold);
 	uint32 program;
 	uint64 native_seen = 0U, called_seen = 0U;
 
@@ -1599,10 +1681,10 @@ static void test_random(void)
 		for (i = 0U; i < 6U; i++) core.reg.r[i] = random32();
 		core.reg.apsr |= (random32() & 0xFU) << 28;
 		persistent_begin(&pair, &core);
-		for (i = 0U; i < 4U; i++) {
+		for (i = 0U; i < calls; i++) {
 			snprintf(label, sizeof(label), "random seed=%016llx program=%u call=%u",
 				(unsigned long long)seed, program, i);
-			persistent_call(&pair, label, 1U + (random32() % 16U));
+			persistent_call(&pair, label, 1U + (random32() % longest));
 		}
 		thumb_jit_diff_get_stats(&stats);
 		called_seen += stats.called + stats.memory_native;
@@ -1643,7 +1725,9 @@ int main(void)
 	test_cache_refill();
 	test_cache_links_and_indirect();
 	test_code_invalidation();
-	test_random();
+	test_threshold();
+	test_random(0U, 4U, 16U);
+	test_random(2U, 8U, 100U);	/* cold, hot and half-run blocks, at any budget */
 	printf("memory cases: %llu native=%llu called=%llu\n", (unsigned long long)memory_cases,
 		(unsigned long long)memory_native_cases, (unsigned long long)memory_called_cases);
 	printf("stm32-jit-diff: %llu comparisons, %d failures\n", (unsigned long long)checks, failures);

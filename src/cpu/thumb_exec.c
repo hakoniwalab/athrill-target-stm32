@@ -74,7 +74,8 @@ typedef struct ThumbDecoded {
 	/* The JIT code of the block that starts here, valid in this epoch (thumb_jit_run()). */
 	const void *jit_code;
 	uint32 jit_epoch;
-	uint32 jit_length;
+	uint16 jit_length;
+	uint16 jit_visits;	/* arrivals here while it was cold (thumb_jit_is_cold()) */
 	uint32 jit_failed_epoch;	/* translation failed in this epoch: not tried again */
 #endif
 } ThumbDecodedType;
@@ -186,6 +187,7 @@ COLD_PATH static const ThumbDecodedType *decode_into(TargetCoreType *core, Thumb
 #ifdef ATHRILL_ENABLE_JIT
 	e->jit_code = NULL;
 	e->jit_failed_epoch = 0U;
+	e->jit_visits = 0U;
 #endif
 	e->rom = memory_window_code_is_rom(core);
 	if (t32_decode16(hw1) != T32_16_WIDE) {
@@ -492,6 +494,10 @@ Std_ReturnType thumb_execute(TargetCoreType *core)
  *     back to C before the next instruction.
  * The end of a block is a chain exit to the next PC (not after an IT: the
  * next block would start inside an IT block, and not to the idle PC).
+ *
+ * Only hot code is translated: a block starts where the core has arrived
+ * DEVICE_CONFIG_STM32_JIT_THRESHOLD times (thumb_jit_is_cold()); until then
+ * the interpreter runs it.
  */
 #include "athrill_jit.h"
 #include "cpuemu_ops.h"
@@ -501,6 +507,9 @@ Std_ReturnType thumb_execute(TargetCoreType *core)
 #include <stddef.h>
 
 #define THUMB_JIT_MAX_LENGTH 32U
+#define THUMB_JIT_DEFAULT_THRESHOLD 16U
+#define THUMB_JIT_THRESHOLD_MAX 60000U
+#define THUMB_JIT_NOWHERE 1U	/* an odd PC: no instruction is there */
 
 enum {
 	THUMB_JIT_EXIT_NONE = 0,
@@ -538,6 +547,8 @@ typedef struct ThumbJitState {
 	uint32 epoch;
 	AthrillJitChainSlot *pending_slot;
 	std_bool pending_indirect;
+	uint32 threshold;	/* arrivals before a translation; 0: the first one translates */
+	uint32 cold_next;	/* the PC after the cold instruction run last, or THUMB_JIT_NOWHERE */
 	ThumbJitCtx ctx;
 	uint64 runs;
 	uint64 insns;
@@ -673,6 +684,11 @@ COLD_PATH static int thumb_jit_read_mode(ThumbJitState *jit)
 		}
 		if (jit->cache != NULL) {
 			jit->mode = 1;
+			jit->threshold = THUMB_JIT_DEFAULT_THRESHOLD;
+			if ((cpuemu_get_devcfg_value("DEVICE_CONFIG_STM32_JIT_THRESHOLD", &value) == STD_E_OK)
+				&& (value <= THUMB_JIT_THRESHOLD_MAX)) {
+				jit->threshold = value;
+			}
 			fprintf(jit->diagnostics, "INFO: STM32 JIT on (experiment)\n");
 			if (jit == &process_jit) {
 				(void)atexit(thumb_jit_process_report);
@@ -701,6 +717,11 @@ void thumb_jit_diff_reset(void)
 	jit->translated = 0U;
 	jit->flushes = 0U;
 	memset(&jit->diff_stats, 0, sizeof(jit->diff_stats));
+}
+
+void thumb_jit_diff_set_threshold(uint32 threshold)
+{
+	process_jit.threshold = threshold;
 }
 
 void thumb_jit_diff_set_enabled(std_bool enabled)
@@ -2500,6 +2521,31 @@ static AthrillJitCode *thumb_jit_translate(ThumbJitState *jit, TargetCoreType *c
 }
 
 /*
+ * Whether the instruction at pc, where no block starts yet, is left to the interpreter:
+ *   - it follows a cold instruction: the core goes on, it has not arrived here. Otherwise every
+ *     instruction of a cold stretch would become the start of a block of its own;
+ *   - the budget left may be too short for a block, so one made now might not run;
+ *   - the core has not arrived here often enough.
+ */
+static std_bool thumb_jit_is_cold(ThumbJitState *jit, ThumbDecodedType *e, uint64 budget)
+{
+	std_bool goes_on = (e->pc == jit->cold_next);
+
+	if (jit->threshold == 0U) {
+		return FALSE;
+	}
+	jit->cold_next = e->pc + e->length;
+	if (goes_on || (budget < THUMB_JIT_MAX_LENGTH)) {
+		return TRUE;
+	}
+	if (e->jit_visits < jit->threshold) {
+		e->jit_visits++;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/*
  * Runs the block at PC as thumb_execute_run() runs its instructions; returns
  * the instructions executed (0: none, the caller runs execute_one()), *err
  * the result of the last one.
@@ -2540,6 +2586,9 @@ static inline uint64 thumb_jit_run(ThumbJitState *jit, TargetCoreType *core, uin
 		if ((e->jit_failed_epoch == jit->epoch) && (e->jit_code == NULL)) {
 			return 0U;	/* this block could not be translated in this epoch */
 		}
+		if (thumb_jit_is_cold(jit, e, budget)) {
+			return 0U;
+		}
 		fresh = thumb_jit_translate(jit, core, pc, &length);
 		if (fresh == NULL) {
 			e->jit_failed_epoch = jit->epoch;
@@ -2562,7 +2611,7 @@ static inline uint64 thumb_jit_run(ThumbJitState *jit, TargetCoreType *core, uin
 		jit->translated++;
 		e->jit_code = fresh;
 		e->jit_epoch = jit->epoch;
-		e->jit_length = length;
+		e->jit_length = (uint16)length;
 	}
 	if (e->jit_length > budget) {
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
@@ -2593,6 +2642,7 @@ static inline uint64 thumb_jit_run(ThumbJitState *jit, TargetCoreType *core, uin
 	core->exc_return_pending = FALSE;
 	core->data_fault_valid = FALSE;
 	core->alignment_fault = FALSE;
+	jit->cold_next = THUMB_JIT_NOWHERE;
 	done = athrill_jit_code_run(code, core, &jit->ctx);
 	*clock = jit->ctx.clock_base + done;
 	jit->runs++;
@@ -2656,6 +2706,10 @@ Std_ReturnType thumb_execute_run(TargetCoreType *core, uint64 max_clocks, uint64
 #ifdef ATHRILL_ENABLE_JIT
 	ThumbJitState *jit = thumb_jit_state(core);
 	int jit_mode = (jit != NULL) ? jit->mode : 0;
+
+	if (jit != NULL) {
+		jit->cold_next = THUMB_JIT_NOWHERE;	/* a run arrives at its first instruction */
+	}
 #endif
 
 	while ((n < max_clocks) && !core->is_halt && !*accessed && !core->reset_pending
