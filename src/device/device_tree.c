@@ -228,6 +228,15 @@ std_bool stm32_device_tree_build(CpuType *cpu)
 	device->frequency_hz = (uint64)mhz * 1000000U;
 	options.host_values = host_values;
 	options.host_value_count = collect_host_values(device, host_values);
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	{
+		const AthrillMachineDeviceBus bus = athrill_machine_device_bus(device->machine);
+
+		options.bus.ops = bus.ops;
+		options.bus.bus = bus.bus;
+		options.bus.machine = bus.machine;
+	}
+#endif
 	if (athrill_device_rebuild(device->runtime, &options, &target_ops, device, &device->runtime) != 0) {
 		printf("ERROR: DEVICE_CONFIG_DEVICE_TREE build failed\n");
 		stm32_device_fail(device);
