@@ -222,8 +222,8 @@ fast, what its device models leave out, and how a model can be made closer to th
 
 Two options make the same runs about 1.8 times faster, **with every output bit-identical**:
 
-- **The JIT** translates each basic block of the firmware into host code once, with [sljit](https://github.com/zherczeg/sljit),
-  and chains the blocks. Instructions it does not translate, device accesses and exceptions take the interpreter's own code.
+- **The JIT** translates each basic block of the firmware that runs often into host code once, with
+  [sljit](https://github.com/zherczeg/sljit), and chains the blocks. Instructions it does not translate, device accesses and exceptions take the interpreter's own code.
 - **Tick skip** ([athrill-device](https://github.com/hakoniwalab/athrill-device/blob/main/docs/design/tick-skip.md))
   ticks a device model only when that tick can change something: a timer before its next event, an idle UART or a GPIO
   port is skipped.

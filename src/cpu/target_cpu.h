@@ -137,6 +137,7 @@ typedef struct {
 } ThumbJitDiffStats;
 void thumb_jit_diff_reset(void);
 void thumb_jit_diff_set_enabled(std_bool enabled);
+void thumb_jit_diff_set_threshold(uint32 threshold);	/* 0 (translate at once) until it is set */
 void thumb_jit_diff_get_stats(ThumbJitDiffStats *stats);
 #endif
 void stm32_host_function_init(void);
