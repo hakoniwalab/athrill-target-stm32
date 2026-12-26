@@ -190,7 +190,7 @@ std_bool stm32_device_tree_build(CpuType *cpu)
 	AthrillDeviceHostValue host_values[STM32_MAX_HOST_VALUES];
 	char *path = NULL;
 	char *legacy_value = NULL;
-	uint32 mhz = 216U;
+	uint32 mhz;
 	int plugin_count;
 	stm32_host_reset_values(device);
 	if (athrill_machine_get_devcfg_string(device->machine, "DEVICE_CONFIG_DEVICE_TREE", &path, TRUE) != STD_E_OK) {
@@ -224,8 +224,10 @@ std_bool stm32_device_tree_build(CpuType *cpu)
 	options.target_compatibles = target_compatibles;
 	options.target_compatible_count = sizeof(target_compatibles) / sizeof(target_compatibles[0]);
 	options.maximum_dtb_size = 16U * 1024U * 1024U;
-	(void)athrill_machine_get_devcfg_value(device->machine, "DEVICE_CPU_FREQ", &mhz);
-	device->frequency_hz = (uint64)mhz * 1000000U;
+	if (athrill_machine_get_devcfg_value(device->machine, "DEVICE_CPU_FREQ", &mhz) != STD_E_OK) {
+		printf("WARNING: no DEVICE_CPU_FREQ: the CPU and the devices run at %u MHz\n", cpu->cpu_freq);
+	}
+	device->frequency_hz = (uint64)cpu->cpu_freq * 1000000U;
 	options.host_values = host_values;
 	options.host_value_count = collect_host_values(device, host_values);
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
