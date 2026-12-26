@@ -34,7 +34,7 @@ with the exact DTB SHA-256.
 
 | Key | STM32 behavior | Default and dependency | Example line |
 | --- | --- | --- | --- |
-| `DEVICE_CPU_FREQ` | MHz used by STM32 peripheral timing, the SDMMC clock, sensor timing, and PWM conversion, as well as by the core. Use a positive decimal value. | The target's peripheral fallbacks are `216`, while the core fallback is `100`; set the key explicitly to keep them consistent. | `DEVICE_CPU_FREQ 216` |
+| `DEVICE_CPU_FREQ` | MHz used by STM32 peripheral timing, the SDMMC clock, sensor timing, and PWM conversion, as well as by the core. Use a positive decimal value. | `100`, for the core and the devices, with a warning at the start: the boards run at 216 MHz and more. | `DEVICE_CPU_FREQ 216` |
 
 Other common keys frequently used here are `DEBUG_FUNC_ENABLE_SKIP_CLOCK`, `DEVICE_CONFIG_IDLE_FUNCTION`,
 `DEVICE_CONFIG_SPIN_HALT`, `DISABLE_SYMBOL_UNDERSCORE`, and the host-function keys. STM32 defaults the core idle
