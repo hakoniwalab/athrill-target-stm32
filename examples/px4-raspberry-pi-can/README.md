@@ -6,6 +6,7 @@ NodeStatus as node 50.
 
 You need `dtc` and Python 3, and:
 
+- libyaml, for the build of athrill-device: `brew install libyaml` on macOS, `apt install libyaml-dev` on Ubuntu
 - the ELF of PX4 for the board, from [the releases](https://github.com/hakoniwalab/athrill-target-stm32/releases) of this
   repository: `px4_fmu-v5_default.elf` (v1.1.1) or `px4_fmu-v6x_default.elf` (px4-v1.17.0-fmu-v6x)
 - the image of [Raspberry Pi OS Lite, 64 bit](https://www.raspberrypi.com/software/operating-systems/), unpacked with
