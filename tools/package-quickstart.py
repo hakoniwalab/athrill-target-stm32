@@ -23,8 +23,8 @@ PLATFORMS = {
     "linux-x86_64": ("lnx", "athrill3", ".so", "libhako_service_c.so"),
     "windows-x64": ("win", "athrill3.exe", ".dll", "hako_service_c.dll"),
 }
-# What is compiled into athrill3 and the sensor device; tools/release/notices.py collects these
-LICENSES = ("arm-aarchmrs", "athrill-arm-common", "athrill-device", "elf", "glm", "hakoniwa-core-pro", "libfdt", "libyaml",
+# What is compiled into athrill3, the sensor device and PX4
+LICENSES = ("PX4-parts", "arm-aarchmrs", "athrill-arm-common", "athrill-device", "elf", "glm", "hakoniwa-core-pro", "libfdt", "libyaml",
             "nlohmann-json", "sljit", "st-svd")
 LINUX_CORE_LIBS = ("libassets.so.1", "libconductor.so.1", "libshakoc.so.1")
 SHA256 = re.compile(r"[0-9a-fA-F]{64}")

@@ -190,6 +190,7 @@ jobs:
           python athrill-target-stm32/tools/release/notices.py . quickstart-inputs/licenses '{}.txt' "libyaml=$yaml_license" \
             nlohmann-json=build-quickstart-core/_deps/json-src/LICENSE.MIT glm=hakoniwa-drone-core/thirdparty/glm/copying.txt
           mv quickstart-inputs/licenses/athrill-core.txt quickstart-inputs/TOPPERS.txt
+          cp athrill-target-stm32/tools/release/licenses/px4-parts.txt quickstart-inputs/licenses/PX4-parts.txt
       - name: Package the quickstart
         env:
           QUICKSTART_VERSION: ${{ steps.versions.outputs.version }}

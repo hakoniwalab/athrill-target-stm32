@@ -24,7 +24,7 @@ class HakoConfigTest(unittest.TestCase):
     def test_partial_config_gets_documented_defaults(self) -> None:
         cfg = hako.resolve_config({"version": 1})
 
-        self.assertEqual(cfg["build"], {"type": "Release", "dir": ".hako/build", "parallel": 0})
+        self.assertEqual(cfg["build"], {"type": "Release", "dir": ".hako/build", "parallel": 0, "toolchain": "auto"})
         self.assertTrue(cfg["features"]["exdev"])
         self.assertTrue(cfg["features"]["jit"])
         self.assertTrue(cfg["features"]["tick_skip"])
@@ -73,6 +73,38 @@ class HakoMappingTest(unittest.TestCase):
             "BUILD_TESTING=ON",
         ):
             self.assertIn(name, joined)
+
+    def test_zig_builds_with_libyaml_from_source_and_without_vcpkg(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve() / "target"
+            root.mkdir()
+            manifest = root / "hakoniwa-build.yaml"
+            manifest.write_text(
+                "version: 1\nbuild:\n  toolchain: zig\npaths:\n  libyaml_root: ../libyaml\n", encoding="utf-8"
+            )
+            with mock.patch.object(hako, "_host_platform", return_value=("windows", "x64")), \
+                    mock.patch.object(hako, "_find_vsdevcmd", side_effect=AssertionError("Visual Studio is not needed")):
+                ctx = hako.create_context(manifest, root)
+            command = hako.configure_command(ctx)
+            with mock.patch.object(hako, "_host_platform", return_value=("linux", "x64")), \
+                    self.assertRaises(hako.ConfigError):
+                hako.create_context(manifest, root)
+
+        toolchain = root.parent / "athrill-device" / "cmake" / "zig-windows.cmake"
+        self.assertEqual((ctx.toolchain, ctx.cfg["features"]["gdb_rsp"]), ("zig", False))
+        self.assertIn(f"-DCMAKE_TOOLCHAIN_FILE={toolchain}", command)
+        self.assertIn(f"-DATHRILL_DEVICE_YAML_SOURCE_DIR={hako.os.path.join('..', 'libyaml')}", command)
+        self.assertNotIn("vcpkg", "\n".join(command))
+
+    def test_libyaml_from_source_on_other_hosts(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            manifest = root / "hakoniwa-build.yaml"
+            manifest.write_text("version: 1\npaths:\n  libyaml_root: libyaml\n", encoding="utf-8")
+            with mock.patch.object(hako, "_host_platform", return_value=("macos", "arm64")):
+                command = hako.configure_command(hako.create_context(manifest, root))
+        self.assertIn("-DATHRILL_DEVICE_YAML_SOURCE_DIR=libyaml", command)
+        self.assertNotIn("CMAKE_TOOLCHAIN_FILE", "\n".join(command))
 
     def test_hakoniwa_uses_foundation_install_prefix(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
