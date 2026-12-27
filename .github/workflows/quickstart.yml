@@ -178,20 +178,18 @@ jobs:
         run: |
           . athrill-target-stm32/tools/versions.sh
           mkdir -p quickstart-inputs/licenses
-          curl -fsSL https://www.toppers.jp/en/license.html -o quickstart-inputs/TOPPERS.html
           curl -fsSL https://raw.githubusercontent.com/PX4/PX4-Autopilot/v1.17.0/LICENSE -o quickstart-inputs/PX4.txt
           echo '4f486239f62804b2190ff52b3005f087cf1033342012152e6383bdad6b891cc4  quickstart-inputs/PX4.txt' | athrill_sha256 -c -
-          cp athrill-arm-common/LICENSE quickstart-inputs/licenses/athrill-arm-common.txt
-          cp athrill-device/LICENSE quickstart-inputs/licenses/athrill-device.txt
-          cp athrill-device/LICENSES/BSD-2-Clause-libfdt.txt quickstart-inputs/licenses/libfdt.txt
-          cp sljit/LICENSE quickstart-inputs/licenses/sljit.txt
           cp hakoniwa-core-pro/LICENSE quickstart-inputs/licenses/hakoniwa-core-pro.txt
           case "$RUNNER_OS" in
             Linux) yaml_license=/usr/share/doc/libyaml-0-2/copyright ;;
             macOS) yaml_license=$(brew --prefix libyaml)/License ;;
             Windows) yaml_license=build-quickstart/vcpkg_installed/x64-windows-static/share/libyaml/copyright ;;
           esac
-          cp "$yaml_license" quickstart-inputs/licenses/libyaml.txt
+          # nlohmann/json and glm are compiled into the sensor device
+          python athrill-target-stm32/tools/release/notices.py . quickstart-inputs/licenses '{}.txt' "libyaml=$yaml_license" \
+            nlohmann-json=build-quickstart-core/_deps/json-src/LICENSE.MIT glm=hakoniwa-drone-core/thirdparty/glm/copying.txt
+          mv quickstart-inputs/licenses/athrill-core.txt quickstart-inputs/TOPPERS.txt
       - name: Package the quickstart
         env:
           QUICKSTART_VERSION: ${{ steps.versions.outputs.version }}
@@ -204,7 +202,7 @@ jobs:
             --drone-source hakoniwa-drone-core --drone-runtime-dir hako-sdk/lib \
             --drone-zip 'quickstart-inputs/${{ matrix.drone }}.zip' \
             --drone-sha256 'quickstart-inputs/${{ matrix.drone }}.zip.sha256' \
-            --athrill-license quickstart-inputs/TOPPERS.html --px4-license quickstart-inputs/PX4.txt \
+            --athrill-license quickstart-inputs/TOPPERS.txt --px4-license quickstart-inputs/PX4.txt \
             --license-dir quickstart-inputs/licenses
       - uses: actions/upload-artifact@v4
         with:

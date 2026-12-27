@@ -23,6 +23,9 @@ PLATFORMS = {
     "linux-x86_64": ("lnx", "athrill3", ".so", "libhako_service_c.so"),
     "windows-x64": ("win", "athrill3.exe", ".dll", "hako_service_c.dll"),
 }
+# What is compiled into athrill3 and the sensor device; tools/release/notices.py collects these
+LICENSES = ("arm-aarchmrs", "athrill-arm-common", "athrill-device", "elf", "glm", "hakoniwa-core-pro", "libfdt", "libyaml",
+            "nlohmann-json", "sljit", "st-svd")
 LINUX_CORE_LIBS = ("libassets.so.1", "libconductor.so.1", "libshakoc.so.1")
 SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 
@@ -176,10 +179,10 @@ def stage(args, root, scratch):
     shutil.copyfile(ROOT / "docs" / "px4" / "x500-hakoniwa-params.sh", root / "x500-hakoniwa-params.sh")
 
     licenses = root / "licenses"
-    if args.license_dir:
-        shutil.copytree(args.license_dir, licenses)
-    else:
-        licenses.mkdir()
+    missing = [name for name in LICENSES if not (args.license_dir / f"{name}.txt").is_file()]
+    if missing:
+        raise ValueError(f"{args.license_dir}: no license of {', '.join(missing)}")
+    shutil.copytree(args.license_dir, licenses)
     toppers_license = "TOPPERS.html" if args.athrill_license.suffix.lower() == ".html" else "TOPPERS.txt"
     shutil.copyfile(args.athrill_license, licenses / toppers_license)
     shutil.copyfile(args.px4_license, licenses / "PX4.txt")
@@ -229,7 +232,7 @@ def main():
     parser.add_argument("--bindings", required=True, type=Path, help="athrill-device/spec/bindings directory")
     parser.add_argument("--athrill-license", required=True, type=Path, help="TOPPERS License Agreement, text or HTML")
     parser.add_argument("--px4-license", required=True, type=Path, help="PX4's LICENSE from the firmware release")
-    parser.add_argument("--license-dir", type=Path, help="additional license files to include")
+    parser.add_argument("--license-dir", required=True, type=Path, help="the license files of the other parts, <part>.txt")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.version):
         parser.error("--version must start with an ASCII letter or digit and contain only letters, digits, '.', '_' or '-'")
