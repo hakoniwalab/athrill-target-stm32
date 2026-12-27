@@ -9,7 +9,7 @@
 # bindings/ and the licences. macOS arm64 (macOS 14 or later), Linux x86_64,
 # or Windows x64 (run from Git Bash).
 # Needs: cmake, a C/C++ compiler, libyaml (static: Homebrew's libyaml on macOS,
-# libyaml-dev on Linux), pkg-config, git. Windows: Visual Studio 2022 (or its
+# libyaml-dev on Linux), pkg-config, git, Python 3. Windows: Visual Studio 2022 (or its
 # Build Tools) with the C++ workload, and VCPKG_ROOT set to a vcpkg clone (it
 # builds libyaml for x64-windows-static).
 set -eu
@@ -55,6 +55,9 @@ MINGW64*-x86_64|MSYS*-x86_64) PLATFORM=windows-x64; DESC="Windows x64 (Windows 1
 	YAML_LICENSE= ;;	# from the build's vcpkg_installed, below
 *) echo "unsupported host $(uname -s)-$(uname -m)" >&2; exit 1 ;;
 esac
+PYTHON=python3	# on Windows python3 can be the shop's stand-in, which does nothing
+"$PYTHON" -c "" 2> /dev/null || PYTHON=python
+"$PYTHON" -c "" || { echo "Python 3 not found" >&2; exit 1; }
 EXE=
 [ "$PLATFORM" = windows-x64 ] && EXE=.exe || true
 
@@ -90,17 +93,8 @@ cp "$B/athrill3$EXE" "$P/"
 [ -n "$YAML_LICENSE" ] || YAML_LICENSE=$B/vcpkg_installed/x64-windows-static/share/libyaml/copyright
 cp -R "$W/athrill-device/spec/bindings" "$P/bindings"
 cp "$T/LICENSE" "$P/LICENSE"
-cp "$W/athrill-arm-common/LICENSE" "$P/LICENSE.athrill-arm-common"
-cp "$W/athrill-device/LICENSE" "$P/LICENSE.athrill-device"
-cp "$W/athrill-device/LICENSES/BSD-2-Clause-libfdt.txt" "$P/LICENSE.libfdt"
-cp "$YAML_LICENSE" "$P/LICENSE.libyaml"
-cp "$W/sljit/LICENSE" "$P/LICENSE.sljit"
-cat > "$P/NOTICE.athrill-core.txt" <<EOF
-athrill3 contains the Athrill core (https://github.com/toppers/athrill,
-commit $(git -C "$W/athrill" rev-parse HEAD)), which is licensed under the TOPPERS License Agreement:
-https://www.toppers.jp/en/license.html
-The copyright notices of the core are in its source files at that commit.
-EOF
+# A missing notice stops the release here.
+"$PYTHON" "$T/tools/release/notices.py" "$W" "$P" 'LICENSE.{}' "libyaml=$YAML_LICENSE"
 rev() { git -C "$W/$1" rev-parse HEAD; }
 {
 	echo "athrill3 for $DESC"
