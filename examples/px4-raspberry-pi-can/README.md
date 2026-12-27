@@ -31,7 +31,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON -DATHRILL
 cmake --build build -j4
 ```
 
-Take `main` of athrill-device, as above. The commit in `versions.txt` is older and has no CAN.
+Athrill-device needs CAN on the bus: `main`, as above, and the commit in `versions.txt` have it.
 
 Tried with PX4 v1.17.0 and `2026-12-24-raspios-trixie-arm64-lite.img` on x86-64 Linux. A run takes two to three minutes.
 
