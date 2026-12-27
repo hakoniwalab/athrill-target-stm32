@@ -4,7 +4,7 @@
     run.py --board pixhawk4 --px4 px4_fmu-v5_default.elf --os raspios-lite-arm64.img --build <build> --cpu <module>
 
 PX4 sends DroneCAN frames. Linux reads them with SocketCAN and sends NodeStatus as node 50. The test passes when each side
-has received the other. See README.md.
+has received the other. With --seed it runs twice from the same state, and both runs have to be equal. See README.md.
 SPDX-License-Identifier: MIT
 """
 import argparse
@@ -27,6 +27,7 @@ BOARDS = {
     "pixhawk6x": dict(can="can@4000a000", mhz=480, memory="px4-v6c-hakoniwa/memory.txt",
                       config="px4-v6c-hakoniwa/device_config.txt"),
 }
+MEMORIES = ("fram.bin", "sd.img")
 OURS = "HAKO|TCP_PORT|UDP_PEER|FRAM_FILE|SDCARD_IMAGE|UART_RX|SENSOR_BENCH|DEVICE_TREE|DEVICE_PLUGIN|REAL_TIME"
 FIRST_BOOT = f"""sleep 4
 param set SYS_AUTOSTART 4001
@@ -81,6 +82,8 @@ def prepare_pixhawk(work, args, athrill3):
     if not re.search(rf"UAVCAN_NODE_ID .*: {PX4_NODE}\b", (work / "console").read_text(errors="replace")):
         sys.exit(f"the first boot of PX4 did not set the parameters: see {work}/console")
     pixhawk_config(work, args.board, "sleep 9\nuavcan status\n")
+    for name in MEMORIES:
+        copy(work / name, work / f"first-{name}")
 
 
 def prepare_linux(work, args):
@@ -88,8 +91,9 @@ def prepare_linux(work, args):
     import boot
     card = work / "card.img"
     copy(args.os, card)
+    random = None if args.seed is None else boot.random_bytes(args.seed, "linux")
     with boot.card.BootPartition(card) as part:
-        (work / "system.elf").write_bytes(boot.make_program(part, can=True, serial_init="/bin/sh"))
+        (work / "system.elf").write_bytes(boot.make_program(part, can=True, serial_init="/bin/sh", random=random))
     tree = boot.Devicetree((Path(boot.BOARD) / "board.dtb").read_bytes())
     boot.add_can(tree, "can1")
     (work / "board.dtb").write_bytes(tree.to_bytes())
@@ -135,6 +139,28 @@ def check(work, errors):
     return wrong
 
 
+def run_both(args, athrill3):
+    """Both machines from the state after PX4's first boot. What they showed and the bus counted, and what went wrong"""
+    for name in MEMORIES:
+        copy(args.work / f"px4/first-{name}", args.work / "px4" / name)
+    linux = prepare_linux(args.work / "linux", args)
+    config = args.work / "buses.json"
+    config.write_text(json.dumps({"buses": [{"name": "can1", "type": "can", "cycle_us": 1000, "delay_us": 1000}]}))
+    print(f"both machines, {SECONDS} s of virtual time ...", flush=True)
+    with open(args.work / "out", "w") as out, open(args.work / "err", "w") as err:
+        run([athrill3, "--device-bus", args.build / "athrill-device/athrill_device_bus.so", "--bus-config", config,
+             "--max-delay-usec", 1000, "--machine", *pixhawk_arguments(args.work / "px4", args.board, args.px4, SECONDS),
+             "--machine", "--cpu", args.cpu, *linux], stdout=out, stderr=err, timeout=1200)
+    errors = (args.work / "err").read_text(errors="replace")
+    shown = []
+    for name in ("px4", "linux"):
+        console = args.work / name / "console"
+        number = 2 if (args.work / name / "console-1").exists() else 1
+        shown.append(console.read_bytes())
+        shutil.copyfile(console, args.work / name / f"console-{number}")
+    return [*shown, re.findall(r"device bus: bus can1.*", errors)], "\n".join(check(args.work, errors))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     path = lambda text: Path(text).resolve()
@@ -146,6 +172,7 @@ def main():
     p.add_argument("--devices", type=path, default=BESIDE / "athrill-device")
     p.add_argument("--armv8a", type=path, default=BESIDE / "athrill-target-armv8a")
     p.add_argument("--work", type=path, default=HERE / "work", help="new directory for this run")
+    p.add_argument("--seed", type=int, help="start Linux's random numbers from this number, run twice and compare")
     args = p.parse_args()
     for name in ("px4", "os", "build", "cpu", "devices", "armv8a"):
         if not getattr(args, name).exists():
@@ -157,15 +184,10 @@ def main():
     athrill3 = args.build / "athrill3"
     print("first boot of PX4 ...", flush=True)
     prepare_pixhawk(args.work / "px4", args, athrill3)
-    linux = prepare_linux(args.work / "linux", args)
-    config = args.work / "buses.json"
-    config.write_text(json.dumps({"buses": [{"name": "can1", "type": "can", "cycle_us": 1000, "delay_us": 1000}]}))
-    print(f"both machines, {SECONDS} s of virtual time ...", flush=True)
-    with open(args.work / "out", "w") as out, open(args.work / "err", "w") as err:
-        run([athrill3, "--device-bus", args.build / "athrill-device/athrill_device_bus.so", "--bus-config", config,
-             "--max-delay-usec", 1000, "--machine", *pixhawk_arguments(args.work / "px4", args.board, args.px4, SECONDS),
-             "--machine", "--cpu", args.cpu, *linux], stdout=out, stderr=err, timeout=1200)
-    wrong = check(args.work, (args.work / "err").read_text(errors="replace"))
+    results = [run_both(args, athrill3) for _ in range(1 if args.seed is None else 2)]
+    wrong = [text for _, text in results if text]
+    if len(results) == 2 and results[0][0] != results[1][0]:
+        wrong.append(f"the two runs are not equal: compare {args.work}/*/console-1 and console-2")
     print("\n".join(wrong) if wrong else "passed")
     sys.exit(1 if wrong else 0)
 

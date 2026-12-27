@@ -24,4 +24,5 @@ examples/px4-raspberry-pi-can/run.py --board pixhawk4 --px4 px4_fmu-v5_default.e
 It prints `passed` when Linux received every NodeStatus of PX4 in order, PX4 lists node 50 as OK and operational, and the bus
 lost no frame. The consoles are in `work/px4/console` and `work/linux/console`.
 
-Two runs are not equal: the start of Linux gets new random seeds each time.
+Two runs are not equal: the start of Linux gets new random numbers each time. With `--seed 1` they come from that number.
+The test then runs both machines twice from the same state, and it also fails when a console or a count of the bus differs.
