@@ -1,0 +1,10 @@
+machine stm32 -c1 -m memory.txt -d "${STM32_DEVICE_CONFIG}" console.elf
+wait "READY"
+
+test "letters"
+send "AB"
+wait "<A><B>"
+
+test "digits"
+send "12"
+wait "<1><2>"

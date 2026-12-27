@@ -335,6 +335,16 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/test/console/console.test" 3)
       set_tests_properties(test-file-console PROPERTIES PROCESSORS 3 TIMEOUT 60
         ENVIRONMENT "STM32_DEVICE_CONFIG=${CMAKE_CURRENT_BINARY_DIR}/test-hello-config.txt")
+      if(NOT WIN32)
+        # The test makes files beside its input: it gets a copy
+        file(COPY test/console/copies.test test/console/console.elf test/console/memory.txt
+          DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/test-file-copies/console")
+        add_test(NAME test-file-copies COMMAND Python3::Interpreter -B
+          "${ATHRILL_SOURCE_DIR}/test/test_files/copies.py" $<TARGET_FILE:athrill3>
+          "${CMAKE_CURRENT_BINARY_DIR}/test-file-copies/console/copies.test")
+        set_tests_properties(test-file-copies PROPERTIES PROCESSORS 3 TIMEOUT 120
+          ENVIRONMENT "STM32_DEVICE_CONFIG=${CMAKE_CURRENT_BINARY_DIR}/test-hello-config.txt")
+      endif()
       if(ATHRILL_ENABLE_JIT)
         set(_machine_jit --jit 1 --compare-interpreter)
       else()
