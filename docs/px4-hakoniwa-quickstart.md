@@ -18,7 +18,7 @@ configures the board to send MAVLink telemetry to your viewer. You can run it wi
 
 ## 3. Download and verify
 
-Open the [Athrill STM32 v1.1.0 release](https://github.com/hakoniwalab/athrill-target-stm32/releases/tag/v1.1.0).
+Open the [Athrill STM32 v1.1.1 release](https://github.com/hakoniwalab/athrill-target-stm32/releases/tag/v1.1.1).
 Under **Assets**, download the archive for your OS and the matching file with `.sha256` appended to the archive
 name. Save both files in the same folder.
 
@@ -28,13 +28,13 @@ terminal.
 **macOS**
 
 ```sh
-shasum -a 256 -c 'athrill-px4-hakoniwa-v1.1.0-macos-arm64.tar.xz.sha256'
+shasum -a 256 -c 'athrill-px4-hakoniwa-v1.1.1-macos-arm64.tar.xz.sha256'
 ```
 
 **Linux and WSL2**
 
 ```sh
-sha256sum -c 'athrill-px4-hakoniwa-v1.1.0-linux-x86_64.tar.xz.sha256'
+sha256sum -c 'athrill-px4-hakoniwa-v1.1.1-linux-x86_64.tar.xz.sha256'
 ```
 
 On macOS and Linux, continue when the check prints `OK`.
@@ -44,21 +44,21 @@ On macOS and Linux, continue when the check prints `OK`.
 **macOS**
 
 ```sh
-tar -xf 'athrill-px4-hakoniwa-v1.1.0-macos-arm64.tar.xz'
+tar -xf 'athrill-px4-hakoniwa-v1.1.1-macos-arm64.tar.xz'
 ```
 
 ```sh
-cd 'athrill-px4-hakoniwa-v1.1.0-macos-arm64'
+cd 'athrill-px4-hakoniwa-v1.1.1-macos-arm64'
 ```
 
 **Linux and WSL2**
 
 ```sh
-tar -xf 'athrill-px4-hakoniwa-v1.1.0-linux-x86_64.tar.xz'
+tar -xf 'athrill-px4-hakoniwa-v1.1.1-linux-x86_64.tar.xz'
 ```
 
 ```sh
-cd 'athrill-px4-hakoniwa-v1.1.0-linux-x86_64'
+cd 'athrill-px4-hakoniwa-v1.1.1-linux-x86_64'
 ```
 
 On macOS, Linux, and WSL2, start the launcher from the unpacked folder.
