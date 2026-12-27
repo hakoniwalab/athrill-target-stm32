@@ -91,9 +91,8 @@ def prepare_linux(work, args):
     import boot
     card = work / "card.img"
     copy(args.os, card)
-    random = None if args.seed is None else boot.random_bytes(args.seed, "linux")
     with boot.card.BootPartition(card) as part:
-        (work / "system.elf").write_bytes(boot.make_program(part, can=True, serial_init="/bin/sh", random=random))
+        (work / "system.elf").write_bytes(boot.make_program(part, can=True, serial_init="/bin/sh", seed=args.seed))
     tree = boot.Devicetree((Path(boot.BOARD) / "board.dtb").read_bytes())
     boot.add_can(tree, "can1")
     (work / "board.dtb").write_bytes(tree.to_bytes())
