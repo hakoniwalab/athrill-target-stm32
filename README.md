@@ -299,7 +299,7 @@ bare-metal smoke test and installs into the Business Pack workspace, with a Rece
 | --- | --- |
 | macOS 14 or later, Apple silicon | [docs/build-macos.md](docs/build-macos.md) |
 | Ubuntu 24.04, x86_64 or arm64 (also WSL2) | [docs/build-linux.md](docs/build-linux.md) |
-| Windows 11 x64, native with MSVC (no WSL2) | [docs/build-windows.md](docs/build-windows.md) |
+| Windows 11 x64, native with Zig (no WSL2) | [docs/build-windows.md](docs/build-windows.md) |
 
 For development and CI, [docs/build-manual.md](docs/build-manual.md) builds from the five checkouts with CMake and
 runs the whole test suite, builds `build-fast/athrill3` with the JIT and tick skip, and builds PX4 itself.

@@ -4,6 +4,8 @@ build:
   type: Release
   dir: .hako/build
   parallel: 0
+  # auto: the host's compiler (MSVC on Windows). zig: Windows with Zig; it needs libyaml_root.
+  toolchain: auto
 
 features:
   exdev: true
@@ -20,6 +22,8 @@ paths:
   athrill_arm_common_root: ../athrill-arm-common
   athrill_device_root: ../athrill-device
   sljit_root: ../sljit
-  # Windows only. Empty: VCPKG_ROOT, then a vcpkg checkout next to this repository.
+  # A checkout of libyaml to build and link. Empty: the host's libyaml.
+  libyaml_root: ""
+  # Windows with MSVC only. Empty: VCPKG_ROOT, then a vcpkg checkout next to this repository.
   # The Business Pack passes its registered vcpkg in the manifest it writes.
   vcpkg_root: ""

@@ -15,12 +15,14 @@ from typing import Any, Mapping
 
 COMPONENT_ID = "athrill-target-stm32"
 COMPONENT_VERSION = "1.0.0"
+# auto: the host's compiler, and MSVC on Windows. zig: Windows without Visual Studio.
+VALID_TOOLCHAINS = {"auto", "zig"}
 VALID_BUILD_TYPES = {"Debug", "Release", "RelWithDebInfo", "MinSizeRel"}
 SMOKE_GREETING = "Hello, Athrill STM32!"
 SMOKE_TIMEOUT = "EXIT for timeout(100000)."
 DEFAULT_CONFIG: dict[str, Any] = {
     "version": 1,
-    "build": {"type": "Release", "dir": ".hako/build", "parallel": 0},
+    "build": {"type": "Release", "dir": ".hako/build", "parallel": 0, "toolchain": "auto"},
     "features": {
         "exdev": True,
         "jit": True,
@@ -34,6 +36,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "athrill_arm_common_root": "../athrill-arm-common",
         "athrill_device_root": "../athrill-device",
         "sljit_root": "../sljit",
+        "libyaml_root": "",
         "vcpkg_root": "",
     },
 }
@@ -160,6 +163,8 @@ def resolve_config(raw: Mapping[str, Any]) -> dict[str, Any]:
         raise ConfigError(
             "build.type must be Debug, Release, RelWithDebInfo, or MinSizeRel"
         )
+    if cfg["build"]["toolchain"] not in VALID_TOOLCHAINS:
+        raise ConfigError("build.toolchain must be auto or zig")
     if not isinstance(cfg["build"]["dir"], str) or not cfg["build"]["dir"].strip():
         raise ConfigError("build.dir must be a non-empty string")
     parallel = cfg["build"]["parallel"]
@@ -264,6 +269,8 @@ class BuildContext:
     arch: str
     vsdevcmd: Path | None
     dry_run: bool
+    toolchain: str = "host"
+    libyaml_root: Path | None = None
 
 
 def create_context(
@@ -278,6 +285,13 @@ def create_context(
         cfg["features"]["gdb_rsp"] = platform_name != "windows"
     if platform_name == "windows" and cfg["features"]["gdb_rsp"]:
         raise ConfigError("Windows currently requires features.gdb_rsp=false")
+    toolchain = "msvc" if platform_name == "windows" else "host"
+    if cfg["build"]["toolchain"] == "zig":
+        if platform_name != "windows":
+            raise ConfigError("build.toolchain=zig is for Windows")
+        if not cfg["paths"]["libyaml_root"]:
+            raise ConfigError("build.toolchain=zig requires paths.libyaml_root")
+        toolchain = "zig"
     sibling_roots = {
         "athrill": _resolve_path(cfg["paths"]["athrill_root"], repo_root),
         "athrill_arm_common": _resolve_path(
@@ -298,8 +312,12 @@ def create_context(
         install_dir=install_dir.resolve() if install_dir else None,
         platform_name=platform_name,
         arch=arch,
-        vsdevcmd=_find_vsdevcmd() if platform_name == "windows" else None,
+        vsdevcmd=_find_vsdevcmd() if toolchain == "msvc" else None,
         dry_run=dry_run,
+        toolchain=toolchain,
+        libyaml_root=_resolve_path(cfg["paths"]["libyaml_root"], repo_root)
+        if cfg["paths"]["libyaml_root"]
+        else None,
     )
 
 
@@ -319,7 +337,7 @@ def _run(ctx: BuildContext, command: list[str]) -> None:
     )
     if ctx.dry_run:
         return
-    if ctx.platform_name != "windows":
+    if ctx.toolchain != "msvc":
         subprocess.run(command, cwd=ctx.repo_root, check=True)
         return
     if not ctx.vsdevcmd:
@@ -372,7 +390,19 @@ def configure_command(ctx: BuildContext) -> list[str]:
                 "features.hakoniwa=true requires --install-dir for CMAKE_PREFIX_PATH"
             )
         command.append(f"-DCMAKE_PREFIX_PATH={ctx.install_dir}")
-    if ctx.platform_name == "windows":
+    if ctx.libyaml_root:
+        command.append(
+            f"-DATHRILL_DEVICE_YAML_SOURCE_DIR={_command_path(ctx.libyaml_root, ctx.repo_root)}"
+        )
+    if ctx.toolchain == "zig":
+        toolchain_file = ctx.sibling_roots["athrill_device"] / "cmake" / "zig-windows.cmake"
+        command += [
+            "-G",
+            "Ninja",
+            f"-DCMAKE_TOOLCHAIN_FILE={toolchain_file}",
+            "-DATHRILL_ENABLE_LTO=OFF",
+        ]
+    if ctx.toolchain == "msvc":
         if not ctx.vcpkg_root:
             raise ConfigError("vcpkg was not found; set paths.vcpkg_root or VCPKG_ROOT")
         command += [
@@ -389,24 +419,29 @@ def configure(ctx: BuildContext) -> None:
     write_resolved(ctx)
 
 
-def build(ctx: BuildContext) -> None:
-    configure(ctx)
-    command = [
+def _build_command(ctx: BuildContext) -> list[str]:
+    return [
         "cmake",
         "--build",
         _command_path(ctx.build_dir, ctx.repo_root),
         "--config",
         ctx.cfg["build"]["type"],
+        "--parallel",
+        str(ctx.cfg["build"]["parallel"] or os.cpu_count() or 2),
     ]
-    if ctx.cfg["build"]["parallel"]:
-        command += ["--parallel", str(ctx.cfg["build"]["parallel"])]
-    _run(ctx, command)
+
+
+def build(ctx: BuildContext) -> None:
+    configure(ctx)
+    # Only what is installed; `test` builds the test programs.
+    _run(ctx, [*_build_command(ctx), "--target", "athrill3"])
 
 
 def test(ctx: BuildContext) -> None:
     if not ctx.cfg["validation"]["tests"]:
         print("SKIP validation.tests=false")
         return
+    _run(ctx, _build_command(ctx))
     _run(
         ctx,
         [
@@ -520,6 +555,7 @@ def _resolved_record(ctx: BuildContext) -> dict[str, Any]:
             "athrill_arm_common_root": str(ctx.sibling_roots["athrill_arm_common"]),
             "athrill_device_root": str(ctx.sibling_roots["athrill_device"]),
             "sljit_root": str(ctx.sibling_roots["sljit"]),
+            "libyaml_root": str(ctx.libyaml_root or ""),
             "vcpkg_root": str(ctx.vcpkg_root or ""),
         },
         "source_revisions": _sibling_revisions(ctx),
@@ -580,10 +616,12 @@ def write_receipt(
         "target_stm32": True,
         "usage_smoke": ctx.cfg["validation"]["tests"],
         **ctx.cfg["features"],
+        "libyaml_source": ctx.libyaml_root is not None,
         "athrill_commit": revisions["athrill"],
         "athrill_arm_common_commit": revisions["athrill_arm_common"],
         "athrill_device_commit": revisions["athrill_device"],
         "sljit_commit": revisions["sljit"],
+        **({"libyaml_commit": _git_revision(ctx.libyaml_root)} if ctx.libyaml_root else {}),
     }
     lines = [
         "schema_version: 1",
@@ -594,7 +632,7 @@ def write_receipt(
         "platform:",
         f"  os: {ctx.platform_name}",
         f"  architecture: {ctx.arch}",
-        f"  toolchain: {'msvc' if ctx.platform_name == 'windows' else 'host-default'}",
+        f"  toolchain: {'host-default' if ctx.toolchain == 'host' else ctx.toolchain}",
         "install:",
         f"  prefix: {_yaml_scalar(install_dir)}",
         "capabilities:",
@@ -645,8 +683,10 @@ def _expected_revisions(repo_root: Path) -> dict[str, str]:
 
 
 def doctor(ctx: BuildContext) -> bool:
-    if ctx.platform_name == "windows":
+    if ctx.toolchain == "msvc":
         c_compiler = cxx_compiler = ctx.vsdevcmd is not None
+    elif ctx.toolchain == "zig":
+        c_compiler = cxx_compiler = shutil.which("zig") is not None
     else:
         c_compiler = any(shutil.which(name) for name in ("cc", "clang", "gcc"))
         cxx_compiler = any(shutil.which(name) for name in ("c++", "clang++", "g++"))
@@ -659,7 +699,9 @@ def doctor(ctx: BuildContext) -> bool:
         "athrill-device checkout": ctx.sibling_roots["athrill_device"].is_dir(),
         "sljit checkout": ctx.sibling_roots["sljit"].is_dir(),
     }
-    if ctx.platform_name != "windows":
+    if ctx.libyaml_root:
+        checks["libyaml checkout"] = (ctx.libyaml_root / "include" / "yaml.h").is_file()
+    elif ctx.platform_name != "windows":
         # athrill-device finds libyaml with pkg-config (yaml-0.1).
         pkg_config = shutil.which("pkg-config") or shutil.which("pkgconf")
         checks["pkg-config"] = pkg_config is not None
@@ -674,6 +716,7 @@ def doctor(ctx: BuildContext) -> bool:
         )
     if ctx.platform_name == "windows":
         checks["ninja"] = shutil.which("ninja") is not None
+    if ctx.toolchain == "msvc":
         checks["Visual Studio C++"] = ctx.vsdevcmd is not None
         checks["vcpkg"] = ctx.vcpkg_root is not None
     for name, ok in checks.items():
