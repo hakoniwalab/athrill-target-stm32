@@ -34,6 +34,15 @@ Pixhawk 4 Devicetree, for its USART3):
 
 It prints `Hello, Athrill STM32!` and stops at its clock limit (`EXIT for timeout(100000).`, exit status 1).
 
+With `ATHRILL_ENABLE_MULTI_INSTANCE=ON`, `test-file-console` runs `test/console/console.test`
+three times and compares the records in the build directory. The firmware prints `READY`,
+then echoes `AB` as `<A><B>` on USART3. ctest gives the
+test its device file, with the Pixhawk 4 board, in the environment variable `STM32_DEVICE_CONFIG`.
+
+```sh
+ctest --test-dir build -R '^test-file-console$' --output-on-failure
+```
+
 The JIT and tick skip ([above](../README.md#faster-a-block-jit-and-tick-skip)) use the `sljit` checkout next to `athrill`. Still in
 `athrill-target-stm32`:
 
