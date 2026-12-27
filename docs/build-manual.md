@@ -43,6 +43,9 @@ test its device file, with the Pixhawk 4 board, in the environment variable `STM
 ctest --test-dir build -R '^test-file-console$' --output-on-failure
 ```
 
+`test-file-copies` (macOS and Linux) runs `test/console/copies.test`, whose two tests continue from one start. Each has
+to give the record it gives alone, and killing one of them must not disturb the other.
+
 The JIT and tick skip ([above](../README.md#faster-a-block-jit-and-tick-skip)) use the `sljit` checkout next to `athrill`. Still in
 `athrill-target-stm32`:
 
