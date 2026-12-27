@@ -1,0 +1,4 @@
+machine stm32 -c1 -m memory.txt -d "${STM32_DEVICE_CONFIG}" console.elf
+wait "READY"
+send "AB"
+wait "<A><B>"
