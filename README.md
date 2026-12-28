@@ -156,7 +156,7 @@ browser ([how](docs/hakoniwa.md#watch-in-hawkeye-next-to-the-browser)):
 
 | Physics | Vehicle | Also | License | Read |
 | --- | --- | --- | --- | --- |
-| Hakoniwa Drone v5.2.0 (MuJoCo) | Hakoniwa Drone's x500 | DShot ESCs and motor failure ([docs/dshot.md](docs/dshot.md)) | free edition, non-commercial | [docs/hakoniwa.md](docs/hakoniwa.md) · [Business Pack guide (日本語)](https://github.com/hakoniwalab/hakoniwa-business-pack/blob/main/docs/athrill-px4-hakoniwa-guide-ja.md) |
+| Hakoniwa Drone (MuJoCo) | Hakoniwa Drone's x500 | DShot ESCs and motor failure ([docs/dshot.md](docs/dshot.md)) | free edition, non-commercial | [docs/hakoniwa.md](docs/hakoniwa.md) · [Business Pack guide (日本語)](https://github.com/hakoniwalab/hakoniwa-business-pack/blob/main/docs/athrill-px4-hakoniwa-guide-ja.md) |
 | Gazebo (gz-sim 10) | PX4's own x500 | no gz-transport or ROS on the control path | Apache 2.0 | [docs/gazebo.md](docs/gazebo.md) · [Business Pack guide (日本語)](https://github.com/hakoniwalab/hakoniwa-business-pack/blob/main/docs/athrill-px4-gazebo-guide-ja.md) |
 
 The firmware's own drivers read the emulated IMU, barometer, magnetometer and GPS chips. Their samples come from

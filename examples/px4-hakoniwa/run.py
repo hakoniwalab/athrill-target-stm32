@@ -111,6 +111,8 @@ def parse_args():
     link.add_argument("--tcp", metavar="PORT", type=port_number, help="serve MAVLink on TCP 127.0.0.1")
     parser.add_argument("--no-real-time", action="store_true", help="disable real-time pacing")
     parser.add_argument("--config", type=Path, help="append extra device configuration from this file")
+    parser.add_argument("--no-sd-card", action="store_true",
+                        help="run without the emulated SD card: no 1 GB sd.img, and no PX4 flight log")
     parser.add_argument("--takeoff", action="store_true", help="request takeoff from the PX4 console")
     args = parser.parse_args()
     if args.udp is not None and len(args.udp) > 8:
@@ -119,15 +121,18 @@ def parse_args():
     return args
 
 
+def x500_parameters():
+    params = DIRECTORY / "x500-hakoniwa-params.sh"
+    return params if params.is_file() else REPO / "docs" / "px4" / "x500-hakoniwa-params.sh"
+
+
 def make_x500_sd_image(image):
     if image.exists():
         return
     helper = DIRECTORY / "sd_image.py"
-    params = DIRECTORY / "x500-hakoniwa-params.sh"
+    params = x500_parameters()
     if not helper.is_file():
         helper = DIRECTORY.parent / "px4-sih" / "sd_image.py"
-    if not params.is_file():
-        params = REPO / "docs" / "px4" / "x500-hakoniwa-params.sh"
     spec = importlib.util.spec_from_file_location("sd_image", helper)
     sd_image = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sd_image)
@@ -170,7 +175,7 @@ def board_config(args, cwd):
     device = config_path(args.device, cwd)
     return {
         "DEVICE_CONFIG_STM32_FRAM_FILE": config_path(DIRECTORY / "fram.bin", cwd),
-        "DEVICE_CONFIG_STM32_SDCARD_IMAGE": config_path(DIRECTORY / "sd.img", cwd),
+        "DEVICE_CONFIG_STM32_SDCARD_IMAGE": None if args.no_sd_card else config_path(DIRECTORY / "sd.img", cwd),
         "DEVICE_CONFIG_DEVICE_TREE": config_path(args.dtb, cwd),
         "DEVICE_CONFIG_DEVICE_PLUGIN_0": f"hakoniwa%2Csensor-device={device}",
     }
@@ -229,18 +234,40 @@ def short_boot(args, config, log, limit, env):
     return log.read_text(encoding="utf-8", errors="replace")
 
 
+def write_typed_parameters(nsh):
+    """The x500's parameters as console input, for a boot without the SD card that holds them as a script."""
+    # The console has a 600-byte receive buffer and no flow control. The zero bytes after a command are its time to
+    # run: about 0.1 s at 57600 baud, and NSH ignores them. Some commands take longer (SYS_AUTOSTART, the first) and
+    # the ones after them are lost, so the list goes twice; first_boot checks that each command arrived.
+    lines = x500_parameters().read_text(encoding="utf-8").splitlines()
+    commands = [line for line in lines if line.strip() and not line.startswith("#")]
+    nsh.write_bytes(b"".join(command.encode("ascii") + b"\n" + bytes(600) for command in commands * 2))
+    return commands
+
+
 def first_boot(args, fram, board, env):
     config = DIRECTORY / "first-boot-config-run.txt"
     log = DIRECTORY / "first-boot.log"
-    nsh = DIRECTORY / "first-boot.nsh"
-    write_config("first-boot-config.txt", config,
-                 {**board, "DEVICE_CONFIG_STM32_UART_RX_FILE": config_path(nsh, DIRECTORY)})
+    settings = dict(board)
+    commands = []
+    if args.no_sd_card:
+        nsh = DIRECTORY / "first-boot-params.nsh"
+        commands = write_typed_parameters(nsh)
+        settings["DEVICE_CONFIG_STM32_UART_RX_DELAY_MS"] = 6000  # NSH is ready
+    else:
+        nsh = DIRECTORY / "first-boot.nsh"
+    settings["DEVICE_CONFIG_STM32_UART_RX_FILE"] = config_path(nsh, DIRECTORY)
+    write_config("first-boot-config.txt", config, settings)
     report(args, "first boot: SYS_AUTOSTART 4019 (x500) into fram.bin (a few minutes) ...")
     try:
         console = short_boot(args, config, log, FIRST_BOOT_LIMIT, env)
         missing = re.search(r"Parameter .* not found", console)
         if missing:
             raise RuntimeError(missing.group())
+        # The console echoes what it receives: a command that is not there was lost.
+        lost = [command for command in commands if command not in console]
+        if lost:
+            raise RuntimeError(f"the PX4 console did not receive: {', '.join(lost)}")
         if "SYS_AUTOSTART: curr: 0 -> new: 4019" not in console or not fram.is_file():
             raise RuntimeError("SYS_AUTOSTART confirmation or fram.bin is missing")
     except (OSError, RuntimeError) as error:
@@ -411,7 +438,8 @@ def main():
     stamp = DIRECTORY / "fram.params"
     image = DIRECTORY / "sd.img"
     board = board_config(args, DIRECTORY)
-    make_x500_sd_image(image)
+    if not args.no_sd_card:
+        make_x500_sd_image(image)
     if not fram.exists():
         # A stamp from a previous F-RAM image no longer applies.
         stamp.unlink(missing_ok=True)

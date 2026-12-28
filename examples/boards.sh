@@ -28,11 +28,15 @@ athrill_python() {
 	fi
 }
 
-board_dtb() {	# board, name -> path of the DTB
-	# Git Bash on Windows: the native athrill3 reads C:/... paths, not /c/...
+# Git Bash on Windows: the native athrill3 reads C:/... paths, not /c/...
+host_path() {	# path -> the same path for a device configuration
 	if command -v cygpath > /dev/null 2>&1; then
-		cygpath -m "$(athrill_device_dir)/boards/$1/$2.dtb"
+		cygpath -m "$1"
 	else
-		echo "$(athrill_device_dir)/boards/$1/$2.dtb"
+		echo "$1"
 	fi
+}
+
+board_dtb() {	# board, name -> path of the DTB
+	host_path "$(athrill_device_dir)/boards/$1/$2.dtb"
 }

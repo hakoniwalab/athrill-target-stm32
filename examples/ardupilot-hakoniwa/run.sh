@@ -12,8 +12,10 @@
 # MAVLink on TCP 127.0.0.1:5760. Start Hakoniwa Drone's aircraft service first, and `hako-cmd start` after this.
 # Stop with Ctrl+C. Set ATHRILL_WORK_DIR to keep generated F-RAM, SD-card,
 # configuration and log files outside this source directory.
+# Set ATHRILL_NO_SD_CARD=1 to run without the emulated SD card: no 1 GB sd.img, and no ArduPilot log.
+# PYTHON: the Python to use (default: the one of athrill_python in ../boards.sh).
+# Windows: run it in Git Bash, in process (docs/hakoniwa.md, "On Windows").
 set -e
-PYTHON=${PYTHON:-python3}
 if [ $# -lt 3 ]; then
 	echo "usage: $0 <arducopter.elf> <athrill3> <libhako_sensor_device> [extra-config]" >&2
 	exit 1
@@ -58,9 +60,28 @@ fi
 EXAMPLES=$(cd "$DIR/.." && pwd)
 . "$EXAMPLES/boards.sh"
 DTB=$(board_dtb pixhawk4 pixhawk4-hakoniwa)
+DEVICE=$(host_path "$DEVICE")
+HOST_WORK_DIR=$(host_path "$WORK_DIR")
+if [ -n "$INPROC" ]; then
+	AIRFRAME=$(host_path "$AIRFRAME")
+	# Windows finds the Drone's DLLs through PATH
+	[ ! -d "$DRONE_ROOT/win" ] || PATH=$DRONE_ROOT/win:$PATH
+fi
 if [ ! -f "$DTB" ]; then
 	echo "no $DTB: clone hakoniwalab/athrill-device next to this repository or set ATHRILL_DEVICE_DIR" >&2
 	exit 1
+fi
+run_python() {
+	if [ -n "${PYTHON:-}" ]; then
+		"$PYTHON" "$@"
+	else
+		athrill_python "$@"
+	fi
+}
+if [ "${ATHRILL_NO_SD_CARD:-0}" = 1 ]; then
+	SDCARD='/^DEVICE_CONFIG_STM32_SDCARD_IMAGE /d'
+else
+	SDCARD="s|^DEVICE_CONFIG_STM32_SDCARD_IMAGE sd.img$|DEVICE_CONFIG_STM32_SDCARD_IMAGE $HOST_WORK_DIR/sd.img|"
 fi
 # The board from its Devicetree, with the Hakoniwa sensor device as its plugin.
 dt_config() {	# configuration -> configuration for this run
@@ -72,8 +93,8 @@ dt_config() {	# configuration -> configuration for this run
 # the board's files are given with absolute paths, and the aircraft is configured; then the extra lines.
 flight_config() {	# configuration -> configuration of the flight
 	dt_config "$1" "$2.tmp"
-	sed -e "s|^DEVICE_CONFIG_STM32_FRAM_FILE fram.bin$|DEVICE_CONFIG_STM32_FRAM_FILE $WORK_DIR/fram.bin|" \
-	    -e "s|^DEVICE_CONFIG_STM32_SDCARD_IMAGE sd.img$|DEVICE_CONFIG_STM32_SDCARD_IMAGE $WORK_DIR/sd.img|" \
+	sed -e "s|^DEVICE_CONFIG_STM32_FRAM_FILE fram.bin$|DEVICE_CONFIG_STM32_FRAM_FILE $HOST_WORK_DIR/fram.bin|" \
+	    -e "$SDCARD" \
 	    "$2.tmp" > "$2"
 	if [ -n "$INPROC" ]; then
 		printf 'HAKO_AIRCRAFT_CONFIG_PATH %s\nHAKO_AIRCRAFT_WORKER 1\n' "$AIRFRAME" >> "$2"
@@ -84,19 +105,21 @@ flight_config() {	# configuration -> configuration of the flight
 	fi
 }
 flight_config "$DIR/device_config.txt" "$WORK_DIR/device_config-run.txt"
-if [ ! -e "$WORK_DIR/fram.bin" ]; then
-	rm -f "$WORK_DIR/sd.img"
+[ -e "$WORK_DIR/fram.bin" ] || rm -f "$WORK_DIR/sd.img"
+if [ "${ATHRILL_NO_SD_CARD:-0}" != 1 ] && [ ! -e "$WORK_DIR/sd.img" ]; then
 	"$EXAMPLES/px4-sih/make-sd-image.sh" "$WORK_DIR/sd.img" > /dev/null
+fi
+if [ ! -e "$WORK_DIR/fram.bin" ]; then
 	cp "$DIR/fram-seed.bin" "$WORK_DIR/fram.bin.new"
-	sed -e "s|^DEVICE_CONFIG_STM32_FRAM_FILE fram.bin$|DEVICE_CONFIG_STM32_FRAM_FILE $WORK_DIR/fram.bin.new|" \
-	    -e "s|^DEVICE_CONFIG_STM32_SDCARD_IMAGE sd.img$|DEVICE_CONFIG_STM32_SDCARD_IMAGE $WORK_DIR/sd.img|" \
+	sed -e "s|^DEVICE_CONFIG_STM32_FRAM_FILE fram.bin$|DEVICE_CONFIG_STM32_FRAM_FILE $HOST_WORK_DIR/fram.bin.new|" \
+	    -e "$SDCARD" \
 	    "$DIR/first-boot-config.txt" > "$WORK_DIR/first-boot-config.tmp"
 	dt_config "$WORK_DIR/first-boot-config.tmp" "$WORK_DIR/first-boot-config-run.txt"
 	rm -f "$WORK_DIR/first-boot-config.tmp"
 	echo "first boot: the x500 parameters into fram.bin (about 2 minutes) ..."
 	"$ATHRILL" -c1 -m "$DIR/memory.txt" -d "$WORK_DIR/first-boot-config-run.txt" -t -1 "$ELF" > "$WORK_DIR/first-boot.log" 2>&1 &
 	PID=$!
-	if "$PYTHON" "$DIR/load-params.py" "$DIR/x500-hakoniwa-ardupilot.parm" > "$WORK_DIR/load-params.log" 2>&1; then
+	if run_python "$DIR/load-params.py" "$DIR/x500-hakoniwa-ardupilot.parm" > "$WORK_DIR/load-params.log" 2>&1; then
 		kill "$PID"
 		wait "$PID" 2> /dev/null || true
 		mv "$WORK_DIR/fram.bin.new" "$WORK_DIR/fram.bin"
