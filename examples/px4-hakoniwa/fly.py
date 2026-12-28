@@ -67,6 +67,21 @@ def main():
         sys.exit("FAIL: arming denied")
     print("armed", flush=True)
 
+    # PX4 can move the home when it arms. The take-off altitude is AMSL, so take the home of now, once a second of
+    # vehicle time has passed: the one read above can be 0.2 m off.
+    boot_arm = None
+    while True:
+        r = m.recv_match(type="GLOBAL_POSITION_INT", blocking=True, timeout=30)
+        if r is None:
+            sys.exit("FAIL: no position after arming")
+        if boot_arm is None:
+            boot_arm = r.time_boot_ms
+        if r.time_boot_ms - boot_arm >= 1000:
+            break
+    armed_home = (r.alt - r.relative_alt) / 1000.0
+    print(f"home altitude after arming {armed_home:.2f} m ({armed_home - home:+.2f} m)", flush=True)
+    home = armed_home
+
     m.mav.command_long_send(m.target_system, m.target_component, mavutil.mavlink.MAV_CMD_NAV_TAKEOFF,
                             0, 0, 0, 0, float("nan"), float("nan"), float("nan"), home + TARGET)
     wall0 = time.time()
