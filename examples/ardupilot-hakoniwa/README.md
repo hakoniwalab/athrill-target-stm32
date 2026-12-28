@@ -8,6 +8,8 @@ Pixhawk 4 (see [docs/hakoniwa.md](../../docs/hakoniwa.md) and
   `HAKO_AIRCRAFT_CONFIG_PATH` are set; MAVLink is on TCP `127.0.0.1:5760`. It also
   honours `ATHRILL_OPTIONS` (passed to `athrill3` before the ELF), e.g.
   `--hakoniwa athrill --pdudef <file>` to make Athrill the Hakoniwa asset/conductor.
+  `ATHRILL_NO_SD_CARD=1` runs without the emulated SD card (no 1 GB `sd.img`, no ArduPilot log). On Windows,
+  see [On Windows](../../docs/hakoniwa.md#on-windows).
 - `fly.py` — take off to 2.5 m and hold (a pass/fail hover check).
 - `fly_and_attack.py` — verify an armed, stable hover, then run the
   `SERIAL_CONTROL` test using one MAVLink connection. An observed fall or reboot

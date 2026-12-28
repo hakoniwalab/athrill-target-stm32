@@ -12,5 +12,5 @@ athrill-arm-common f4d54a871d718a113bad770a17ba51abbd7c2fe1
 athrill-device 8b727922558c7937acaf7208e10d734b6b5402f6
 sljit 23d64b71b8f5fa51d774a01459770f7e1b68d371
 libyaml 1ebd83d894d4fc476a23977e85a2164c28aadf6b
-hakoniwa-drone-core v5.2.0
+hakoniwa-drone-core v5.5.0
 px4bench d587638d0135bffb7413648d282f5f1cf8fc5e42

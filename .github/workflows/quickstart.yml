@@ -29,8 +29,8 @@ jobs:
           - runner: windows-2022
             platform: windows-x64
             drone: win
-            athrill: build-quickstart/Release/athrill3.exe
-            device: build-quickstart-device/Release/hako_sensor_device_inproc.dll
+            athrill: build-quickstart/athrill3.exe
+            device: build-quickstart-device/libhako_sensor_device_inproc.dll
             extension: zip
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -60,6 +60,7 @@ jobs:
             echo "arm_common=$ATHRILL_ARM_COMMON_COMMIT"
             echo "device=$ATHRILL_DEVICE_COMMIT"
             echo "sljit=$SLJIT_COMMIT"
+            echo "libyaml=$(_athrill_v libyaml)"
             echo "drone=$HAKONIWA_DRONE_RELEASE"
             echo "hako_core=$(cat athrill-target-stm32/examples/px4-hakoniwa/hakoniwa-core-pro-revision.txt)"
           } >> "$GITHUB_OUTPUT"
@@ -84,6 +85,18 @@ jobs:
           repository: zherczeg/sljit
           ref: ${{ steps.versions.outputs.sljit }}
           path: sljit
+      # Hakoniwa Drone's win.zip is built with Zig: its C++ library does not link with Visual Studio's.
+      - name: Zig, Ninja and libyaml's sources
+        if: runner.os == 'Windows'
+        env:
+          LIBYAML_COMMIT: ${{ steps.versions.outputs.libyaml }}
+        run: |
+          python -m pip install --disable-pip-version-check ziglang==0.17.1 ninja
+          zig_dir=$(python -c "import os, ziglang; print(os.path.dirname(ziglang.__file__).replace(os.sep, '/'))")
+          echo "ZIG_DIR=$zig_dir" >> "$GITHUB_ENV"
+          git init -q libyaml
+          git -C libyaml fetch -q --depth 1 https://github.com/yaml/libyaml.git "$LIBYAML_COMMIT"
+          git -C libyaml checkout -q --detach FETCH_HEAD
       - name: Install libyaml and pkg-config
         if: runner.os != 'Windows'
         run: |
@@ -97,18 +110,17 @@ jobs:
         run: |
           options=()
           if [ "$RUNNER_OS" = Windows ]; then
-            vcpkg=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")
             workspace=$(cygpath -m "$PWD")
-            options=(-G 'Visual Studio 17 2022' -A x64
-              "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake"
-              -DVCPKG_TARGET_TRIPLET=x64-windows-static
-              "-DATHRILL_DEVICE_YAML_STATIC=$workspace/build-quickstart/vcpkg_installed/x64-windows-static/lib/yaml.lib")
-          elif [ "$RUNNER_OS" = macOS ]; then
-            options=(-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0)
+            options=(-G Ninja "-DCMAKE_TOOLCHAIN_FILE=$workspace/athrill-device/cmake/zig-windows.cmake"
+              "-DZIG_EXECUTABLE=$ZIG_DIR/zig.exe" -DATHRILL_ENABLE_LTO=OFF
+              "-DATHRILL_DEVICE_YAML_SOURCE_DIR=$workspace/libyaml")
+          else
+            options=(-DATHRILL_DEVICE_STATIC_YAML=ON)
+            [ "$RUNNER_OS" != macOS ] || options+=(-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0)
           fi
           cmake -S athrill-target-stm32 -B build-quickstart -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
-            -DATHRILL_DEVICE_STATIC_YAML=ON -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON "${options[@]}"
-          cmake --build build-quickstart --config Release --target athrill3 --parallel
+            -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON "${options[@]}"
+          cmake --build build-quickstart --target athrill3 --parallel 4
       - uses: actions/checkout@v4
         with:
           repository: toppers/hakoniwa-drone-core
@@ -143,8 +155,8 @@ jobs:
           options=()
           if [ "$RUNNER_OS" = Windows ]; then
             workspace=$(cygpath -m "$PWD")
-            options=(-G 'Visual Studio 17 2022' -A x64
-              "-DHAKO_CLIENT_OPTION_FILEPATH=$workspace/hakoniwa-core-pro/cmake-options/win-cmake-options.cmake")
+            options=(-G Ninja "-DCMAKE_TOOLCHAIN_FILE=$workspace/hakoniwa-core-pro/cmake/zig/zig-windows.cmake"
+              "-DZIG_EXECUTABLE=$ZIG_DIR/zig.exe")
           elif [ "$RUNNER_OS" = macOS ]; then
             options=(-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0)
           fi
@@ -152,15 +164,16 @@ jobs:
             "-DCMAKE_INSTALL_PREFIX=$workspace/hako-sdk" -DHAKO_CORE_CONFIG_INSTALL_DIR=etc/hakoniwa \
             -DHAKO_CORE_PRO_BUILD_COMMAND=OFF -DHAKO_CORE_PRO_BUILD_EXAMPLES=OFF \
             -DHAKO_CORE_PRO_BUILD_PYTHON_BINDINGS=OFF -DHAKO_ENABLE_GTEST=OFF "${options[@]}"
-          cmake --build build-quickstart-core --config Release --parallel
-          cmake --install build-quickstart-core --config Release
+          cmake --build build-quickstart-core --parallel 4
+          cmake --install build-quickstart-core
       - name: Build the in-process sensor device
         run: |
           workspace=$PWD
           options=()
           if [ "$RUNNER_OS" = Windows ]; then
             workspace=$(cygpath -m "$PWD")
-            options=(-G 'Visual Studio 17 2022' -A x64)
+            options=(-G Ninja "-DCMAKE_TOOLCHAIN_FILE=$workspace/athrill-device/cmake/zig-windows.cmake"
+              "-DZIG_EXECUTABLE=$ZIG_DIR/zig.exe")
           elif [ "$RUNNER_OS" = macOS ]; then
             options=(-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0)
           else
@@ -173,7 +186,7 @@ jobs:
             "-DHAKO_PDU_REGISTRY_DIR=$workspace/hakoniwa-core-pro/hakoniwa-pdu-registry" \
             "-DHAKO_NLOHMANN_JSON_INCLUDE_DIR=$workspace/build-quickstart-core/_deps/json-src/single_include" \
             "${options[@]}"
-          cmake --build build-quickstart-device --config Release --target hako_sensor_device_inproc --parallel
+          cmake --build build-quickstart-device --target hako_sensor_device_inproc --parallel 4
       - name: Collect license files
         run: |
           . athrill-target-stm32/tools/versions.sh
@@ -184,11 +197,16 @@ jobs:
           case "$RUNNER_OS" in
             Linux) yaml_license=/usr/share/doc/libyaml-0-2/copyright ;;
             macOS) yaml_license=$(brew --prefix libyaml)/License ;;
-            Windows) yaml_license=build-quickstart/vcpkg_installed/x64-windows-static/share/libyaml/copyright ;;
+            Windows)
+              yaml_license=libyaml/License
+              zig_lib=$ZIG_DIR/lib
+              # what Zig links into a program
+              set -- "zig=$ZIG_DIR/LICENSE" "mingw-w64=$zig_lib/libc/mingw/COPYING" "mingw-w64-notices=$zig_lib/libc/mingw" \
+                "libcxx=$zig_lib/libcxx/LICENSE.TXT" "libcxxabi=$zig_lib/libcxxabi/LICENSE.TXT" "libunwind=$zig_lib/libunwind/LICENSE.TXT" ;;
           esac
           # nlohmann/json and glm are compiled into the sensor device
           python athrill-target-stm32/tools/release/notices.py . quickstart-inputs/licenses '{}.txt' "libyaml=$yaml_license" \
-            nlohmann-json=build-quickstart-core/_deps/json-src/LICENSE.MIT glm=hakoniwa-drone-core/thirdparty/glm/copying.txt
+            nlohmann-json=build-quickstart-core/_deps/json-src/LICENSE.MIT glm=hakoniwa-drone-core/thirdparty/glm/copying.txt "$@"
           mv quickstart-inputs/licenses/athrill-core.txt quickstart-inputs/TOPPERS.txt
           cp athrill-target-stm32/tools/release/licenses/px4-parts.txt quickstart-inputs/licenses/PX4-parts.txt
       - name: Package the quickstart

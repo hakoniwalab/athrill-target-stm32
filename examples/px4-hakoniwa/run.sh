@@ -44,10 +44,12 @@ if [ ! -f "$DTB" ]; then
 	echo "no $DTB: clone hakoniwalab/athrill-device next to this repository or set ATHRILL_DEVICE_DIR" >&2
 	exit 1
 fi
-# Git Bash on Windows: the native athrill3 reads C:/... paths, not /c/...
-if command -v cygpath > /dev/null 2>&1; then
-	DTB=$(cygpath -m "$DTB")
-	DEVICE=$(cygpath -m "$DEVICE")
+DEVICE=$(host_path "$DEVICE")
+HOST_DIR=$(host_path "$DIR")
+if [ -n "$INPROC" ]; then
+	AIRFRAME=$(host_path "$AIRFRAME")
+	# Windows finds the Drone's DLLs through PATH
+	[ ! -d "$DRONE_ROOT/win" ] || PATH=$DRONE_ROOT/win:$PATH
 fi
 # The board from its Devicetree, with the Hakoniwa sensor device as its plugin.
 dt_config() {	# configuration -> configuration for this run
@@ -60,8 +62,8 @@ dt_config() {	# configuration -> configuration for this run
 flight_config() {	# configuration -> configuration of the flight
 	dt_config "$1" "$2.tmp"
 	if [ -n "$INPROC" ]; then
-		sed -e "s|^DEVICE_CONFIG_STM32_FRAM_FILE fram.bin$|DEVICE_CONFIG_STM32_FRAM_FILE $DIR/fram.bin|" \
-		    -e "s|^DEVICE_CONFIG_STM32_SDCARD_IMAGE sd.img$|DEVICE_CONFIG_STM32_SDCARD_IMAGE $DIR/sd.img|" "$2.tmp" > "$2"
+		sed -e "s|^DEVICE_CONFIG_STM32_FRAM_FILE fram.bin$|DEVICE_CONFIG_STM32_FRAM_FILE $HOST_DIR/fram.bin|" \
+		    -e "s|^DEVICE_CONFIG_STM32_SDCARD_IMAGE sd.img$|DEVICE_CONFIG_STM32_SDCARD_IMAGE $HOST_DIR/sd.img|" "$2.tmp" > "$2"
 		printf 'HAKO_AIRCRAFT_CONFIG_PATH %s\nHAKO_AIRCRAFT_WORKER 1\n' "$AIRFRAME" >> "$2"
 	else
 		cp "$2.tmp" "$2"

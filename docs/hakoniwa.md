@@ -16,7 +16,7 @@ athrill3 process
     | chip values                     ^ motor commands (PWM 1000-2000 us -> 0..1)
   athrill-device Hakoniwa sensor device, in process
     ^ sensor samples                  | motor commands
-  Hakoniwa Drone v5.2.0 x500 (MuJoCo), the airframe config/drone/x500-athrill-px4
+  Hakoniwa Drone x500 (MuJoCo), the airframe config/drone/x500-athrill-px4
 ```
 
 ## Run it with the Business Pack
@@ -159,7 +159,8 @@ workspace and sources `tools/versions.sh`, which reads it.
 
 Hakoniwa Drone's binaries carry the core's libraries, but the sensor device is built against the core, and
 `hako-cmd` starts the simulation. Install the same revision of
-[hakoniwa-core-pro](https://github.com/hakoniwalab/hakoniwa-core-pro) as the Hakoniwa Drone release was built with:
+[hakoniwa-core-pro](https://github.com/hakoniwalab/hakoniwa-core-pro) as the Hakoniwa Drone release of versions.txt
+was built with:
 
 ```bash
 cd "$HOME/athrill-hakoniwa"
@@ -474,6 +475,51 @@ The Pixhawk 4 rows were measured with one IMU. Since 2026-11-15 the Pixhawk 4 bo
 real board does, and the firmware does more work per second of flight. ArduCopter on the Pixhawk 4 with both IMUs
 flies at 1.31 with the JIT and tick skip ([ardupilot.md](ardupilot.md#results)); the other rows were not measured
 again.
+
+### On Windows
+
+`athrill3.exe` and Hakoniwa Drone's `win.zip` (v5.5.0 or later) run natively on Windows 11, with the aircraft in
+process; no WSL2 is needed. The Hakoniwa link is not checked on Windows.
+
+What it needs, side by side in one folder whose path has ASCII letters only and no spaces, commas or colons after
+the drive letter:
+- `athrill-target-stm32`, and `athrill-device`, `athrill` and `hakoniwa-core-pro` at the revisions of steps 1 and 3;
+- `athrill3.exe`: the release's, or your own ([Build Athrill STM32 on Windows](build-windows.md));
+- `hakoniwa-drone-core` at the release of versions.txt, with its `win.zip` unpacked into it and its
+  `thirdparty/glm` submodule. `mujoco.dll` needs the Microsoft Visual C++ Redistributable (x64);
+- `libhako_sensor_device_inproc.dll` in `athrill-device/build-stm32-inproc`, built with Zig as in
+  [athrill-device's README](https://github.com/hakoniwalab/athrill-device#in-process-device-on-windows-zig);
+- Python 3.12 or later.
+
+**The SD card image.** By default the launchers write `sd.img`, a sparse 1 GB file, with Python and rename it.
+Security software can report that. The options below run without the card. The firmware then reports the missing
+card at each start and keeps no flight log; the flight is the same.
+
+PX4, in PowerShell from the folder. `run.py` finds the device, the Drone and the board there:
+
+```powershell
+py -3 athrill-target-stm32\examples\px4-hakoniwa\run.py px4_fmu-v5_default.elf `
+  --athrill athrill3.exe --no-sd-card --takeoff
+```
+
+It takes off by itself; type `commander land` in the same window to land, and press Ctrl+C to stop. MAVLink goes to
+Hawkeye and QGroundControl over UDP ([its options](../examples/px4-hakoniwa/README.md)).
+
+ArduCopter, in Git Bash from the folder; `load-params.py` and `fly.py` need `py -3 -m pip install pymavlink`:
+
+```bash
+printf 'DEVICE_CONFIG_STM32_JIT 1\nDEVICE_CONFIG_DEVICE_TICK_SKIP 1\n' > fast.txt
+ATHRILL_NO_SD_CARD=1 HAKO_DRONE_ROOT="$PWD/hakoniwa-drone-core" \
+HAKO_AIRCRAFT_CONFIG_PATH="$PWD/athrill-target-stm32/examples/ardupilot-hakoniwa/x500-athrill-ardupilot" \
+  athrill-target-stm32/examples/ardupilot-hakoniwa/run.sh \
+  arducopter.elf athrill3.exe athrill-device/build-stm32-inproc/libhako_sensor_device_inproc.dll fast.txt
+```
+
+Once it prints `ArduCopter on Athrill with the aircraft in process`, in a second Git Bash:
+
+```bash
+py -3 athrill-target-stm32/examples/ardupilot-hakoniwa/fly.py
+```
 
 ## How it is set up
 

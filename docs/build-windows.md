@@ -195,5 +195,5 @@ py -3 tools\hako.py --config zig-build.yaml smoke
 py -3 tools\hako.py --config zig-build.yaml --install-dir ..\install install
 ```
 
-The standalone emulator release script uses Zig and Ninja. The separate Windows quickstart CI job uses
-Visual Studio and vcpkg.
+The release script and the Windows quickstart CI job use Zig and Ninja too. To fly PX4 or ArduPilot with the
+`athrill3.exe` you built, see [On Windows](hakoniwa.md#on-windows).
