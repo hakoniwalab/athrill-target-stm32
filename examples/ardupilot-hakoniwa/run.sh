@@ -142,8 +142,13 @@ fi
 # x500's visual state for a browser viewer). Empty by default.
 if [ -n "$INPROC" ]; then
 	echo "ArduCopter on Athrill with the aircraft in process; connect to TCP 127.0.0.1:5760"
-	if [ ! -e "$WORK_DIR/config" ] && [ ! -L "$WORK_DIR/config" ]; then
-		ln -s "$DRONE_ROOT/config" "$WORK_DIR/config"
+	# The airframe names its model relative to the Drone release.
+	if command -v cygpath > /dev/null 2>&1; then
+		# Git Bash makes a copy, not a link: write it each time, for a Drone release that changed
+		mkdir -p "$WORK_DIR/config"
+		cp -R "$DRONE_ROOT/config/." "$WORK_DIR/config/"
+	elif [ -L "$WORK_DIR/config" ] || [ ! -e "$WORK_DIR/config" ]; then
+		ln -sfn "$DRONE_ROOT/config" "$WORK_DIR/config"
 	fi
 	cd "$WORK_DIR"
 	exec "$ATHRILL" ${ATHRILL_OPTIONS:-} -c1 -m "$DIR/memory.txt" -d "$WORK_DIR/device_config-run.txt" -t -1 "$ELF"
