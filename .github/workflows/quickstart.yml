@@ -55,7 +55,7 @@ jobs:
           fi
           {
             echo "version=$version"
-            echo "firmware=$ATHRILL_RELEASE"
+            echo "firmware=$(_athrill_v px4-fmu-v5)"
             echo "athrill=$ATHRILL_COMMIT"
             echo "arm_common=$ATHRILL_ARM_COMMON_COMMIT"
             echo "device=$ATHRILL_DEVICE_COMMIT"

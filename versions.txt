@@ -1,13 +1,16 @@
 # The one place for versions. The docs, the CI and tools/release/build-release.sh
 # read this file; nothing else names these releases or commits.
 #   athrill-target-stm32  the release whose files the docs download (athrill3, the PX4 ELF)
+#   px4-fmu-v5            the release that .github/workflows/quickstart.yml takes px4_fmu-v5_default.elf from: one that
+#                         is already out; the ELF is the same in every release
 #   zephyr-samples        the release that holds zephyr-samples-<it>.tar.gz (the samples change less often)
 #   athrill ... libyaml    the commits that release and main build from (the CI checks them out)
 #   hakoniwa-drone-core   the Hakoniwa Drone release the Hakoniwa docs use
 #   px4bench              the PX4-Autopilot commit whose Tools/bench_test docs/px4bench.md runs
-athrill-target-stm32 v1.1.1
+athrill-target-stm32 v1.2.0
+px4-fmu-v5 v1.1.1
 zephyr-samples v0.3.0
-athrill 0a670d7965bc93b91b12f35cd37007f692992a91
+athrill d5cd84d58bdfded09b1f75a004dabce2e424046e
 athrill-arm-common f4d54a871d718a113bad770a17ba51abbd7c2fe1
 athrill-device 8b727922558c7937acaf7208e10d734b6b5402f6
 sljit 23d64b71b8f5fa51d774a01459770f7e1b68d371

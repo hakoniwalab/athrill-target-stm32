@@ -6,7 +6,7 @@
 #include "arm_common/arm_m_types.h"
 
 #define ATHRILL_TARGET_ARCH "ARMv7-M"
-#define ATHRILL_TARGET_VERSION "0.1.0"
+#define ATHRILL_TARGET_VERSION "1.2.0"
 #define CPU_REG_SP 13U
 #define CPU_REG_LR 14U
 #define CPU_REG_PC 15U

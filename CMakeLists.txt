@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(athrill3 VERSION 0.1.0 LANGUAGES C CXX)
+project(athrill3 VERSION 1.2.0 LANGUAGES C CXX)
 
 # MSVC: link the C runtime statically (/MT), so athrill3.exe needs no VC++
 # redistributable. Set before any target, it covers the athrill and
