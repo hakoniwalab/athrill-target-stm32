@@ -17,6 +17,9 @@ T=$W/athrill-target-stm32
 [ -f "$T/versions.txt" ] || { echo "no $T/versions.txt" >&2; exit 1; }
 v() { awk -v k="$1" '$1 == k { print $2 }' "$T/versions.txt"; }
 REL=$(v athrill-target-stm32)
+# athrill3 without options prints the version of target_cpu.h
+grep -q "ATHRILL_TARGET_VERSION \"${REL#v}\"" "$T/src/cpu/target_cpu.h" || {
+	echo "src/cpu/target_cpu.h does not have the version of versions.txt, $REL" >&2; exit 1; }
 
 case "$(uname -s)-$(uname -m)" in
 Darwin-arm64) PLATFORM=macos-arm64; DESC="macOS on Apple silicon (arm64), macOS 14 or later"

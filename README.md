@@ -69,8 +69,8 @@ You need one of:
   On WSL2, work in the Linux file system (for example `~/athrill`), not under `/mnt/c`.
 - Windows 11 x64, natively (no WSL2): run the commands below in **Git Bash** from
   [Git for Windows](https://gitforwindows.org), which brings git, curl, tar and `sha256sum`, with Python 3 installed
-  for Windows. If the release has no Windows x64 archive, [build with Zig](docs/build-windows.md) and set
-  `ATHRILL3` to the absolute path of the installed `athrill3.exe`. The Hakoniwa quickstart uses WSL2.
+  for Windows. To use your own [build with Zig](docs/build-windows.md) instead of the archive, set `ATHRILL3` to the
+  absolute path of the installed `athrill3.exe`.
 
 ### PX4 on Pixhawk 4
 
@@ -145,7 +145,7 @@ See [the bench](examples/ardupilot-bench), [ArduPilot](docs/ardupilot.md) and [f
 
 ## Fly in Hakoniwa (Processor-in-the-Loop)
 
-Download the v1.1.1 quickstart archive for macOS or Linux (WSL2 on Windows) to fly the PX4 x500 and watch
+Download the v1.2.0 quickstart archive for macOS, Linux or Windows to fly the PX4 x500 and watch
 its telemetry in Hawkeye or QGroundControl. See the [PX4 and Hakoniwa quickstart](docs/px4-hakoniwa-quickstart.md).
 
 **Choose the vehicle's physics.** The same stock PX4 ELF (`px4_fmu-v5_default.elf`, PX4 v1.17.0) on the emulated

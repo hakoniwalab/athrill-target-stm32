@@ -2,23 +2,24 @@
 
 ## 1. What you get
 
-The v1.1.1 bundle contains `athrill3`, the PX4 firmware ELF for the Pixhawk 4, and the Hakoniwa Drone x500 simulator.
+The v1.2.0 bundle contains `athrill3`, the PX4 firmware ELF for the Pixhawk 4, and the Hakoniwa Drone x500 simulator.
 Athrill runs the PX4 ELF on an emulated Pixhawk 4 and simulates the x500 in the same process. The launcher
 configures the board to send MAVLink telemetry to your viewer. You can run it without the Business Pack.
 
 ## 2. Requirements
 
-- **macOS arm64 (Apple silicon).** The bundled Hakoniwa Drone v5.2.0 libraries require macOS 27.2
+- **macOS arm64 (Apple silicon).** The bundled Hakoniwa Drone v5.5.0 libraries require macOS 27.2
   or later.
 - **Linux x86-64.** Ubuntu 24.04, including Ubuntu 24.04 in WSL2.
-- **Windows.** For this bundle, use the Linux archive in Ubuntu 24.04 on WSL2.
+- **Windows 11 x64.** The Windows archive runs natively, without WSL2. `mujoco.dll` needs the
+  [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
 - **Python 3.12 or later** and about 1 GiB of free disk space for the SD card image.
 - **Viewer.** Install [PX4 Hawkeye](https://github.com/PX4/Hawkeye/releases). You can also use
   [QGroundControl](https://docs.qgroundcontrol.com/Stable_V5.1/en/qgc-user-guide/getting_started/download_and_install.html).
 
 ## 3. Download and verify
 
-Open the [Athrill STM32 v1.1.1 release](https://github.com/hakoniwalab/athrill-target-stm32/releases/tag/v1.1.1).
+Open the [Athrill STM32 v1.2.0 release](https://github.com/hakoniwalab/athrill-target-stm32/releases/tag/v1.2.0).
 Under **Assets**, download the archive for your OS and the matching file with `.sha256` appended to the archive
 name. Save both files in the same folder.
 
@@ -28,37 +29,53 @@ terminal.
 **macOS**
 
 ```sh
-shasum -a 256 -c 'athrill-px4-hakoniwa-v1.1.1-macos-arm64.tar.xz.sha256'
+shasum -a 256 -c 'athrill-px4-hakoniwa-v1.2.0-macos-arm64.tar.xz.sha256'
 ```
 
 **Linux and WSL2**
 
 ```sh
-sha256sum -c 'athrill-px4-hakoniwa-v1.1.1-linux-x86_64.tar.xz.sha256'
+sha256sum -c 'athrill-px4-hakoniwa-v1.2.0-linux-x86_64.tar.xz.sha256'
 ```
 
 On macOS and Linux, continue when the check prints `OK`.
+
+**Windows**, in PowerShell
+
+```powershell
+$zip = 'athrill-px4-hakoniwa-v1.2.0-windows-x64.zip'
+(Get-FileHash $zip).Hash -eq (Get-Content "$zip.sha256").Split()[0]
+```
+
+Continue when it prints `True`.
 
 ## 4. Unpack and run
 
 **macOS**
 
 ```sh
-tar -xf 'athrill-px4-hakoniwa-v1.1.1-macos-arm64.tar.xz'
+tar -xf 'athrill-px4-hakoniwa-v1.2.0-macos-arm64.tar.xz'
 ```
 
 ```sh
-cd 'athrill-px4-hakoniwa-v1.1.1-macos-arm64'
+cd 'athrill-px4-hakoniwa-v1.2.0-macos-arm64'
 ```
 
 **Linux and WSL2**
 
 ```sh
-tar -xf 'athrill-px4-hakoniwa-v1.1.1-linux-x86_64.tar.xz'
+tar -xf 'athrill-px4-hakoniwa-v1.2.0-linux-x86_64.tar.xz'
 ```
 
 ```sh
-cd 'athrill-px4-hakoniwa-v1.1.1-linux-x86_64'
+cd 'athrill-px4-hakoniwa-v1.2.0-linux-x86_64'
+```
+
+**Windows.** Use a folder whose path has ASCII letters only and no spaces.
+
+```powershell
+tar -xf athrill-px4-hakoniwa-v1.2.0-windows-x64.zip
+cd athrill-px4-hakoniwa-v1.2.0-windows-x64
 ```
 
 On macOS, Linux, and WSL2, start the launcher from the unpacked folder.
@@ -67,7 +84,16 @@ On macOS, Linux, and WSL2, start the launcher from the unpacked folder.
 python3 run.py
 ```
 
-The first launch creates `sd.img` and saves the x500 parameters in `fram.bin`. Allow a few minutes for the first
+On Windows, start it without the emulated SD card. `py -3` stands for `python3` in the commands below too.
+
+```powershell
+py -3 run.py --no-sd-card
+```
+
+Without that option the launcher makes `sd.img`, a sparse 1 GB file, and renames it, which security software can report.
+With it, PX4 reports the missing card at each start and keeps no flight log; the flight is the same.
+
+The first launch creates `sd.img` (not with `--no-sd-card`) and saves the x500 parameters in `fram.bin`. Allow a few minutes for the first
 boot. The launcher prints these lines as it sets up and starts PX4.
 
 ```text
@@ -157,7 +183,7 @@ The launcher defaults to `EKF2_HGT_REF=0`, which uses the barometer as the heigh
 
 ## 9. Licenses
 
-The archive bundles Hakoniwa Drone v5.2.0 under its own non-commercial license in
+The archive bundles Hakoniwa Drone v5.5.0 under its own non-commercial license in
 `hakoniwa-drone-core/LICENSE.md`. The archive's `licenses/` directory holds the Athrill and PX4 licenses and
 additional third-party notices. See the archive's `README.md` for the full list.
 
