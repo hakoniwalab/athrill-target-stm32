@@ -58,7 +58,9 @@ jobs:
           tar xzf dist/*.tar.gz -C unpacked
           cd unpacked/*
           version=$(awk '$1 == "athrill-target-stm32" { print substr($2, 2) }' "$GITHUB_WORKSPACE/athrill-target-stm32/versions.txt")
-          ./athrill3 | tee /dev/stderr | grep -F "TARGET:$version)" > /dev/null
+          ./athrill3 > ../banner.txt
+          cat ../banner.txt
+          grep -qF "TARGET:$version)" ../banner.txt
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.os }}
