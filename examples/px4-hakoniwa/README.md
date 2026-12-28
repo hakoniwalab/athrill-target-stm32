@@ -20,7 +20,7 @@ Use `DEVICE_CONFIG_DEVICE_TREE` to select a DTB and `ATHRILL_DEVICE_DIR` to poin
 checkout. The first launch creates `sd.img` and saves the x500 parameters in `fram.bin`. It then sets `SER_TEL1_BAUD`, `MAV_0_RATE 0` and `EKF2_HGT_REF 0` (the barometer as the height reference, because the GPS drifts) and keeps them in `fram.params`. Remove both files
 to rebuild them with the current tune. Use `run.sh` for aircraft-service mode.
 
-For a pass/fail hover check with `fly.py`, give `--airframe` Hakoniwa Drone's `config/drone/x500-athrill-px4`. The GPS
+For a pass/fail hover check with `fly.py`, use `--tcp 5760 --no-real-time` and give `--airframe` Hakoniwa Drone's `config/drone/x500-athrill-px4`. The GPS
 drift of the default `x500-gps` moves the home altitude, and the height can then miss `fly.py`'s 0.3 m band.
 
 ## SD card logs

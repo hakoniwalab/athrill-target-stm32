@@ -489,7 +489,9 @@ the drive letter:
   `thirdparty/glm` submodule. `mujoco.dll` needs the Microsoft Visual C++ Redistributable (x64);
 - `libhako_sensor_device_inproc.dll` in `athrill-device/build-stm32-inproc`, built with Zig as in
   [athrill-device's README](https://github.com/hakoniwalab/athrill-device#in-process-device-on-windows-zig);
-- Python 3.12 or later.
+- Python 3.12 or later. The checks with `fly.py`, and ArduCopter's first run, need `pymavlink`:
+  `py -3 -m pip install pymavlink`. If you install it in a virtual environment, activate that and write `python` for
+  `py -3` below: `py -3` can start another Python.
 
 **The SD card image.** By default the launchers write `sd.img`, a sparse 1 GB file, with Python and rename it.
 Security software can report that. The options below run without the card. The firmware then reports the missing
@@ -502,10 +504,24 @@ py -3 athrill-target-stm32\examples\px4-hakoniwa\run.py px4_fmu-v5_default.elf `
   --athrill athrill3.exe --no-sd-card --takeoff
 ```
 
-It takes off by itself; type `commander land` in the same window to land, and press Ctrl+C to stop. MAVLink goes to
+It takes off by itself. `Arming denied` a few times before that is normal: PX4's estimator is still settling, and
+`run.py` asks again. Then type `commander land` in the same window to land, and press Ctrl+C to stop. MAVLink goes to
 Hawkeye and QGroundControl over UDP ([its options](../examples/px4-hakoniwa/README.md)).
 
-ArduCopter, in Git Bash from the folder; `load-params.py` and `fly.py` need `py -3 -m pip install pymavlink`:
+To check the hover instead, start it like this, and run `fly.py` in a second PowerShell once it prints
+`connect to MAVLink TCP`. It prints `PASS` when the x500 holds 2.5 m (within 0.3 m):
+
+```powershell
+py -3 athrill-target-stm32\examples\px4-hakoniwa\run.py px4_fmu-v5_default.elf `
+  --athrill athrill3.exe --no-sd-card --tcp 5760 --no-real-time `
+  --airframe hakoniwa-drone-core\config\drone\x500-athrill-px4
+```
+
+```powershell
+py -3 athrill-target-stm32\examples\px4-hakoniwa\fly.py
+```
+
+ArduCopter, in Git Bash from the folder:
 
 ```bash
 printf 'DEVICE_CONFIG_STM32_JIT 1\nDEVICE_CONFIG_DEVICE_TICK_SKIP 1\n' > fast.txt
@@ -520,6 +536,10 @@ Once it prints `ArduCopter on Athrill with the aircraft in process`, in a second
 ```bash
 py -3 athrill-target-stm32/examples/ardupilot-hakoniwa/fly.py
 ```
+
+**Checked** on Windows 11 (2026-12-28, Hakoniwa Drone v5.5.0, JIT and tick skip), following this
+section: `fly.py` 3/3 PASS for each. PX4 held 2.49 to 2.70 m at RTF 1.24 to 1.27, ArduCopter 2.48 to 2.51 m at RTF
+0.76 to 0.83, slower than real time.
 
 ## How it is set up
 

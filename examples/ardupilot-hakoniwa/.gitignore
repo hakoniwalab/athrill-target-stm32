@@ -2,6 +2,8 @@ fram.bin
 fram.bin.new
 sd.img
 sd.img.new
+/aircraft-config/
+/config
 memory-hakoniwa.txt
 first-boot-config-run.txt
 *.log
