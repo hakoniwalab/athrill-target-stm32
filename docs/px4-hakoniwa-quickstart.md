@@ -13,7 +13,7 @@ configures the board to send MAVLink telemetry to your viewer. You can run it wi
 - **Linux x86-64.** Ubuntu 24.04, including Ubuntu 24.04 in WSL2.
 - **Windows 11 x64.** The Windows archive runs natively, without WSL2. `mujoco.dll` needs the
   [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
-- **Python 3.12 or later** and about 1 GiB of free disk space for the SD card image.
+- **Python 3.12 or later**, and about 1 GiB of free disk space for the SD card image (not with `--no-sd-card`).
 - **Viewer.** Install [PX4 Hawkeye](https://github.com/PX4/Hawkeye/releases). You can also use
   [QGroundControl](https://docs.qgroundcontrol.com/Stable_V5.1/en/qgc-user-guide/getting_started/download_and_install.html).
 
@@ -174,6 +174,8 @@ Press **Ctrl+C** in the terminal to stop the simulation.
 - **`PX4IO start failed`.** This setup omits the PX4IO board and drives the simulated motors through the FMU outputs.
 - **Missing calibration data (`/fs/mtd_caldata`).** PX4 looks for factory calibration data. The launcher loads the emulated sensors' calibration parameters through the x500 setup script.
 - **`Arming denied` or `Takeoff denied`.** On the first attempt, the estimator may still be settling. Wait a few seconds and retry `commander takeoff`.
+- **Without the SD card (`--no-sd-card`).** PX4 prints errors about the missing card at each start: `Missing FMU SD Card`,
+  `dataman start failed`, `Failed to get client ID!`, `format failed` and `Can't open log file`. The flight is the same.
 
 ## 8. Simulated GPS
 

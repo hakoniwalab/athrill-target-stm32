@@ -124,19 +124,22 @@ def copy_drone(args, root, platform_dir, service, scratch):
 
 
 def write_readme(root, platform, runtime, toppers_license):
-    command = "py run.py" if platform == "windows-x64" else "python3 run.py"
+    command = "python3 run.py"
     drone = "hakoniwa-drone-core"
-    no_card = ("""
-   Add `--no-sd-card` to run without that image, for example if security software
-   reports the new 1 GB file; PX4 then keeps no flight log. `mujoco.dll` needs the
-   Microsoft Visual C++ Redistributable (x64).""" if platform == "windows-x64" else "")
+    first_start = """The first start creates the SD card image and configures PX4.
+   Allow a few minutes for this and about 1 GiB of disk space for the image."""
+    if platform == "windows-x64":
+        command = "py -3 run.py --no-sd-card"
+        first_start = """The first start configures PX4; allow a few minutes.
+   PX4 reports the missing SD card at each start and keeps no flight log. Without
+   `--no-sd-card` the launcher makes a 1 GB card image, which security software can
+   report. `mujoco.dll` needs the Microsoft Visual C++ Redistributable (x64)."""
     macos_requirement = "\n   The bundled Drone library targets macOS 27.2 or later." if platform == "macos-arm64" else ""
     (root / "README.md").write_text(f"""# PX4 on Athrill with Hakoniwa Drone
 
 1. Unpack this archive for `{platform}`. Open a terminal in the unpacked folder.
    You need Python 3.12 or later and Hawkeye or QGroundControl installed.{macos_requirement}
-2. Run `{command}`. The first start creates the SD card image and configures PX4.
-   Allow a few minutes for this and about 1 GiB of disk space for the image.{no_card}
+2. Run `{command}`. {first_start}
 3. Start Hawkeye with `hawkeye -origin 47.641468 -122.140165 121.3` (it listens on UDP port
    `19410`; the origin is where the x500 starts, and without it the track moves in
    steps of about a metre), or open QGroundControl on UDP port `14550` on this computer. When PX4 is ready, type `commander takeoff` in the PX4 console
