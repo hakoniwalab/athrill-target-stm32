@@ -2,14 +2,15 @@
 # read this file; nothing else names these releases or commits.
 #   athrill-target-stm32  the release whose files the docs download (athrill3, the PX4 ELF)
 #   zephyr-samples        the release that holds zephyr-samples-<it>.tar.gz (the samples change less often)
-#   athrill ... sljit     the commits that release and main build from (the CI checks them out)
+#   athrill ... libyaml    the commits that release and main build from (the CI checks them out)
 #   hakoniwa-drone-core   the Hakoniwa Drone release the Hakoniwa docs use
 #   px4bench              the PX4-Autopilot commit whose Tools/bench_test docs/px4bench.md runs
 athrill-target-stm32 v1.1.1
 zephyr-samples v0.3.0
 athrill 0a670d7965bc93b91b12f35cd37007f692992a91
-athrill-arm-common 1225e7d270e16dab9670965c62f49321e17a3b3e
-athrill-device 4704024cb8b9f8dc416527793567dfbd79838197
+athrill-arm-common f4d54a871d718a113bad770a17ba51abbd7c2fe1
+athrill-device 3d0528a43c153c538f48155c636d56be7ed36b55
 sljit 23d64b71b8f5fa51d774a01459770f7e1b68d371
+libyaml 1ebd83d894d4fc476a23977e85a2164c28aadf6b
 hakoniwa-drone-core v5.2.0
 px4bench d587638d0135bffb7413648d282f5f1cf8fc5e42

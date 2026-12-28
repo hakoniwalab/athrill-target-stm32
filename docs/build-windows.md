@@ -2,9 +2,9 @@
 
 This guide builds `athrill3.exe`, the Athrill STM32 emulator, natively on Windows (no WSL2) with the
 [Hakoniwa Business Pack](https://github.com/hakoniwalab/hakoniwa-business-pack). The Business Pack Recipe
-`athrill-stm32-build` fetches every source at the revision the Recipe pins, builds `athrill3.exe` with
-[Zig](https://ziglang.org), used here as the C and C++ compiler, with the JIT and tick skip, runs a bare-metal smoke
-test, and installs the result into a workspace folder with a record of what was built. Visual Studio is not needed.
+`athrill-stm32-build` uses [Zig](https://ziglang.org) and Ninja to build `athrill3.exe` with JIT and tick skip,
+runs a bare-metal smoke test and installs the result in the workspace. Check the plan for the Recipe's revisions
+and the installed receipt for the commits built. For the target's release pins, see [versions.txt](../versions.txt).
 Everything goes into the folder you create; only the cache of Zig is elsewhere (`%LOCALAPPDATA%\zig`).
 
 All commands are for PowerShell. Administrator rights are not needed. PowerShell 7 is recommended: Windows PowerShell
@@ -64,15 +64,14 @@ with status 1:
 py -3 tools\workspace.py run -- py -3 tools\recipe.py doctor --recipe recipes\examples\athrill-stm32-build.yaml
 ```
 
-`plan` lists what `configure` will do: the repositories it clones, each at a pinned commit, and the build steps. It
-changes nothing:
+Use `plan` to check the repositories, revisions and build steps before running `configure`. Check that the plan
+selects Zig and a libyaml source checkout.
 
 ```powershell
 py -3 tools\workspace.py run -- py -3 tools\recipe.py plan --recipe recipes\examples\athrill-stm32-build.yaml
 ```
 
-`configure` does it: it clones `athrill-target-stm32`, `athrill`, `athrill-arm-common`, `athrill-device`, `sljit`
-and `libyaml` into `$HOME\athrill-stm32`, then builds, runs the smoke test and installs:
+Run `configure` to build, run the smoke test and install:
 
 ```powershell
 py -3 tools\workspace.py run -- py -3 tools\recipe.py configure --recipe recipes\examples\athrill-stm32-build.yaml
@@ -103,11 +102,13 @@ Everything is under the workspace's install folder, `work\foundation\install`:
 
 | Path | What it is |
 | --- | --- |
-| `bin\athrill3.exe` | the emulator, linked statically against libyaml and the C runtime: it needs no other DLL than those of Windows |
+| `bin\athrill3.exe` | the emulator, with static libyaml and the Windows Universal C Runtime (UCRT). No separate Visual C++ runtime is needed. |
 | `share\athrill-target-stm32\smoke\` | the smoke test: `hello.elf`, its memory map, the Pixhawk 4 Devicetree and the configuration |
-| `share\hakoniwa\receipts\athrill-target-stm32.yaml` | the Receipt: the commit of each source, the platform and the enabled features |
+| `share\hakoniwa\receipts\athrill-target-stm32.yaml` | the receipt with dependency commits, platform and enabled features |
 
-The Receipt records exactly what was built:
+Read the receipt and follow its `resolved_manifest` path for the build settings. The component version
+reports `1.0.0`. Use the commit fields to identify the source revisions. The smoke configuration
+`test-hello-config.txt` contains the path to the installed Pixhawk 4 DTB.
 
 ```powershell
 Get-Content work\foundation\install\share\hakoniwa\receipts\athrill-target-stm32.yaml
@@ -147,9 +148,9 @@ Add-Content hello-fast.txt "DEVICE_CONFIG_STM32_JIT 1", "DEVICE_CONFIG_DEVICE_TI
   -t 100000 share\athrill-target-stm32\smoke\hello.elf 2>&1 | Select-String "Hello|EXIT|JIT on|tick skipping"
 ```
 
-The same two lines, after `INFO: device tick skipping on ...` and `INFO: STM32 JIT on (experiment)`. Add the same two lines to the configuration of your own
-runs (PX4, Zephyr) to make them faster; the results stay the same
-([Bit-identical, and checked](../README.md#bit-identical-and-checked)).
+Look for `INFO: device tick skipping on ...` and `INFO: STM32 JIT on (experiment)` with the greeting and timeout.
+For the November 2026 measurements see [JIT and tick skip](../README.md#faster-a-block-jit-and-tick-skip).
+[Verification](verification.md) describes the workloads and outputs compared.
 
 ## 7. Build again
 
@@ -171,4 +172,28 @@ py -3 tools\workspace.py run -- py -3 tools\foundation.py build --recipe recipes
 The GDB remote debugger is not available on Windows yet; use macOS or Linux for it
 ([Debugging with GDB or LLDB](../README.md#debugging-with-gdb-or-lldb)).
 
-To build without the Business Pack, for development and CI, see [Build from source](build-manual.md).
+## Use Zig directly
+
+[Build from source](build-manual.md) covers macOS and Linux. On Windows, the checked-in manifest uses
+`auto`, which selects MSVC and vcpkg. For Zig, use Ninja and keep the libyaml checkout next to the target.
+Keep `athrill`, `athrill-arm-common`, `athrill-device` and `sljit` beside the target as well.
+See [versions.txt](../versions.txt) for the pins.
+From the target root, supply a manifest such as `zig-build.yaml` with these settings:
+
+```yaml
+version: 1
+build:
+  toolchain: zig
+paths:
+  libyaml_root: ../libyaml
+```
+
+```powershell
+py -3 tools\hako.py --config zig-build.yaml doctor
+py -3 tools\hako.py --config zig-build.yaml build
+py -3 tools\hako.py --config zig-build.yaml smoke
+py -3 tools\hako.py --config zig-build.yaml --install-dir ..\install install
+```
+
+The standalone emulator release script uses Zig and Ninja. The separate Windows quickstart CI job uses
+Visual Studio and vcpkg.

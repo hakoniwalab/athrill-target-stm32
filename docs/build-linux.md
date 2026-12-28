@@ -2,8 +2,9 @@
 
 This guide builds `athrill3`, the Athrill STM32 emulator, on Ubuntu 24.04 with the
 [Hakoniwa Business Pack](https://github.com/hakoniwalab/hakoniwa-business-pack). The Business Pack Recipe
-`athrill-stm32-build` fetches every source at the revision the Recipe pins, builds `athrill3` with the JIT and tick
-skip, runs a bare-metal smoke test, and installs the result into a workspace folder with a record of what was built.
+`athrill-stm32-build` builds `athrill3` with the JIT and tick skip,
+runs a bare-metal smoke test and installs the result in the workspace. Check the plan for the Recipe's revisions
+and the installed receipt for the commits built. For the target's release pins, see [versions.txt](../versions.txt).
 Nothing is installed outside that folder.
 
 It takes about 5 minutes, most of it the build.
@@ -55,15 +56,13 @@ with status 1:
 python3 tools/workspace.py run -- python3 tools/recipe.py doctor --recipe recipes/examples/athrill-stm32-build.yaml
 ```
 
-`plan` lists what `configure` will do: the repositories it clones, each at a pinned commit, and the build steps. It
-changes nothing:
+Use `plan` to check the repositories, revisions and build steps before running `configure`.
 
 ```sh
 python3 tools/workspace.py run -- python3 tools/recipe.py plan --recipe recipes/examples/athrill-stm32-build.yaml
 ```
 
-`configure` does it: it clones `athrill-target-stm32`, `athrill`, `athrill-arm-common`, `athrill-device` and `sljit`
-into `~/athrill-stm32`, then builds, runs the smoke test and installs:
+Run `configure` to build, run the smoke test and install:
 
 ```sh
 python3 tools/workspace.py run -- python3 tools/recipe.py configure --recipe recipes/examples/athrill-stm32-build.yaml
@@ -96,9 +95,11 @@ Everything is under the workspace's install folder, `work/foundation/install`:
 | --- | --- |
 | `bin/athrill3` | the emulator |
 | `share/athrill-target-stm32/smoke/` | the smoke test: `hello.elf`, its memory map, the Pixhawk 4 Devicetree and the configuration |
-| `share/hakoniwa/receipts/athrill-target-stm32.yaml` | the Receipt: the commit of each source, the platform and the enabled features |
+| `share/hakoniwa/receipts/athrill-target-stm32.yaml` | the receipt with dependency commits, platform and enabled features |
 
-The Receipt records exactly what was built:
+Read the receipt and follow its `resolved_manifest` path for the build settings. The component version
+reports `1.0.0`. Use the commit fields to identify the source revisions. The smoke configuration
+`test-hello-config.txt` contains the path to the installed Pixhawk 4 DTB.
 
 ```sh
 cat work/foundation/install/share/hakoniwa/receipts/athrill-target-stm32.yaml
@@ -137,9 +138,9 @@ printf 'DEVICE_CONFIG_STM32_JIT 1\nDEVICE_CONFIG_DEVICE_TICK_SKIP 1\n' >> hello-
   -t 100000 share/athrill-target-stm32/smoke/hello.elf 2>&1 | grep -E "Hello|EXIT|JIT on|tick skipping"
 ```
 
-The same two lines, after `INFO: device tick skipping on ...` and `INFO: STM32 JIT on (experiment)`. Add the same two lines to the configuration of your own
-runs (PX4, Zephyr) to make them faster; the results stay the same
-([Bit-identical, and checked](../README.md#bit-identical-and-checked)).
+Look for `INFO: device tick skipping on ...` and `INFO: STM32 JIT on (experiment)` with the greeting and timeout.
+For the November 2026 measurements see [JIT and tick skip](../README.md#faster-a-block-jit-and-tick-skip).
+[Verification](verification.md) describes the workloads and outputs compared.
 
 ## 7. Build again
 
