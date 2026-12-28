@@ -2,18 +2,16 @@
 # Builds a release tarball of athrill3 from the commits of versions.txt:
 #   tools/release/build-release.sh <workspace>
 # <workspace> holds athrill-target-stm32 (this checkout, at the release tag),
-# and next to it athrill, athrill-arm-common, athrill-device and sljit. The
+# and next to it athrill, athrill-arm-common, athrill-device, sljit and libyaml. The
 # script checks each one out at its versions.txt commit (cloning it if it is
 # missing), builds athrill3 with the JIT and tick skip, runs CTest, and writes
 # <workspace>/dist/athrill3-<release>-<platform>.tar.gz with BUILD-INFO.txt,
 # bindings/ and the licences. macOS arm64 (macOS 14 or later), Linux x86_64,
 # or Windows x64 (run from Git Bash).
-# Needs: cmake, a C/C++ compiler, libyaml (static: Homebrew's libyaml on macOS,
-# libyaml-dev on Linux), pkg-config, git, Python 3. Windows: Visual Studio 2022 (or its
-# Build Tools) with the C++ workload, and VCPKG_ROOT set to a vcpkg clone (it
-# builds libyaml for x64-windows-static).
+# Needs: cmake, git, Python 3, and a C/C++ compiler. Windows: Zig and Ninja on
+# PATH instead of the compiler (docs/build-windows.md).
 set -eu
-[ $# -eq 1 ] || { sed -n 2,14p "$0" >&2; exit 2; }
+[ $# -eq 1 ] || { sed -n 2,13p "$0" >&2; exit 2; }
 W=$(cd "$1" && pwd)
 T=$W/athrill-target-stm32
 [ -f "$T/versions.txt" ] || { echo "no $T/versions.txt" >&2; exit 1; }
@@ -22,37 +20,14 @@ REL=$(v athrill-target-stm32)
 
 case "$(uname -s)-$(uname -m)" in
 Darwin-arm64) PLATFORM=macos-arm64; DESC="macOS on Apple silicon (arm64), macOS 14 or later"
-	EXTRA="-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0"
-	YAML_LICENSE=$(brew --prefix libyaml)/License ;;
+	EXTRA="-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0" ;;
 Linux-x86_64) PLATFORM=linux-x86_64; DESC="Linux x86_64, glibc $(ldd --version | head -1 | awk '{print $NF}') or later"
-	EXTRA=""
-	YAML_LICENSE=/usr/share/doc/libyaml-0-2/copyright ;;
+	EXTRA="" ;;
 MINGW64*-x86_64|MSYS*-x86_64) PLATFORM=windows-x64; DESC="Windows x64 (Windows 10 or 11), no runtime to install"
-	[ -n "${VCPKG_ROOT:-}" ] && [ -f "$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" ] ||
-		{ echo "set VCPKG_ROOT to a vcpkg clone" >&2; exit 1; }
-	# The MSVC build environment (cl, link, the Windows SDK, Visual Studio's CMake and Ninja),
-	# taken from VsDevCmd.bat into this shell.
-	VS=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' \
-		-requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r')
-	[ -n "$VS" ] || { echo "Visual Studio with the C++ workload not found" >&2; exit 1; }
-	printf '@call "%s\\Common7\\Tools\\VsDevCmd.bat" -arch=x64 -host_arch=x64 -no_logo >nul\r\n@set\r\n' "$VS" > "$W/.vsdevcmd.bat"
-	MSYS_NO_PATHCONV=1 cmd.exe /d /c "$(cygpath -w "$W/.vsdevcmd.bat")" | tr -d '\r' > "$W/.vsdevcmd.env"
-	rm -f "$W/.vsdevcmd.bat"
-	while IFS='=' read -r k val; do
-		case "$k" in
-		PATH) PATH=$(cygpath -u -p "$val"):$PATH; export PATH ;;
-		INCLUDE|LIB|LIBPATH|VCToolsVersion|VSINSTALLDIR|VCINSTALLDIR|WindowsSdkDir|WindowsSDKVersion|UCRTVersion|UniversalCRTSdkDir)
-			export "$k=$val" ;;
-		esac
-	done < "$W/.vsdevcmd.env"
-	rm -f "$W/.vsdevcmd.env"
-	# /MT (CMakeLists.txt) and vcpkg's static libyaml: athrill3.exe needs only system DLLs.
-	EXTRA="-G Ninja -DCMAKE_TOOLCHAIN_FILE=$(cygpath -m "$VCPKG_ROOT")/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static"
-	# BUILD-INFO.txt shows the toolchain file under $VCPKG_ROOT, not this machine's path.
-	EXTRA_SHOWN="-G Ninja -DCMAKE_TOOLCHAIN_FILE=\$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static"
-	# athrill-device looks for libyaml.a; vcpkg's static libyaml is yaml.lib.
-	YAML_STATIC="-DATHRILL_DEVICE_YAML_STATIC=$(cygpath -m "$T")/build-release-$PLATFORM/vcpkg_installed/x64-windows-static/lib/yaml.lib"
-	YAML_LICENSE= ;;	# from the build's vcpkg_installed, below
+	ZIG_LIB=$(zig env | sed -n 's/.*lib_dir[" ]*[:=] *"\(.*\)".*/\1/p' | sed 's/\\\\/\//g')
+	ZIG_LIB=$(cygpath -ma "$ZIG_LIB")	# zig can answer with a path relative to where it runs
+	[ -d "$ZIG_LIB" ] || { echo "zig not found, or its library directory" >&2; exit 1; }
+	EXTRA="-G Ninja -DCMAKE_TOOLCHAIN_FILE=../athrill-device/cmake/zig-windows.cmake -DATHRILL_ENABLE_LTO=OFF" ;;
 *) echo "unsupported host $(uname -s)-$(uname -m)" >&2; exit 1 ;;
 esac
 PYTHON=python3	# on Windows python3 can be the shop's stand-in, which does nothing
@@ -70,13 +45,22 @@ checkout athrill https://github.com/toppers/athrill.git "$(v athrill)"
 checkout athrill-arm-common https://github.com/hakoniwalab/athrill-arm-common.git "$(v athrill-arm-common)"
 checkout athrill-device https://github.com/hakoniwalab/athrill-device.git "$(v athrill-device)"
 checkout sljit https://github.com/zherczeg/sljit.git "$(v sljit)"
+checkout libyaml https://github.com/yaml/libyaml.git "$(v libyaml)"
 
 B=$T/build-release-$PLATFORM
 rm -rf "$B"
+cd "$T"	# relative paths, so that BUILD-INFO.txt does not show this machine's
+OPTIONS="-DCMAKE_BUILD_TYPE=Release -DATHRILL_DEVICE_YAML_SOURCE_DIR=../libyaml -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON -DATHRILL_DEVICE_BINDINGS_DIR:STRING=bindings${EXTRA:+ $EXTRA}"
+# The program must not hold this machine's paths: neither those of the sources ...
+HOST_W=$W
+[ "$PLATFORM" = windows-x64 ] && HOST_W=$(cygpath -m "$W") || true
+export CFLAGS="-ffile-prefix-map=$HOST_W/=" CXXFLAGS="-ffile-prefix-map=$HOST_W/="
+# ... nor that of the bindings, which the tests get from here
+export ATHRILL_DEVICE_BINDINGS_DIR="$HOST_W/athrill-device/spec/bindings"
 # shellcheck disable=SC2086
-cmake -S "$T" -B "$B" -DCMAKE_BUILD_TYPE=Release -DATHRILL_DEVICE_STATIC_YAML=ON \
-	-DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON $EXTRA ${YAML_STATIC:-}
-cmake --build "$B" --parallel
+cmake -S . -B "$B" $OPTIONS
+# without a number make starts everything at once, and the memory can run out
+cmake --build "$B" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$("$PYTHON" -c "import os; print(os.cpu_count())")}"
 # The release needs every test: ctest's exit status decides (a "99% tests passed" line is a failure).
 if ! (cd "$B" && ctest --output-on-failure > ctest.log 2>&1); then
 	grep -A20 'tests failed' "$B/ctest.log" >&2 || tail -40 "$B/ctest.log" >&2
@@ -85,16 +69,26 @@ if ! (cd "$B" && ctest --output-on-failure > ctest.log 2>&1); then
 fi
 TESTS=$(grep 'tests passed' "$B/ctest.log")
 
+if grep -aqF "$HOST_W" "$B/athrill3$EXE"; then
+	echo "$B/athrill3$EXE holds the path $HOST_W" >&2
+	exit 1
+fi
+
 NAME=athrill3-$REL-$PLATFORM
 P=$W/dist/$NAME
 rm -rf "$P" "$P.tar.gz"
 mkdir -p "$P"
 cp "$B/athrill3$EXE" "$P/"
-[ -n "$YAML_LICENSE" ] || YAML_LICENSE=$B/vcpkg_installed/x64-windows-static/share/libyaml/copyright
 cp -R "$W/athrill-device/spec/bindings" "$P/bindings"
 cp "$T/LICENSE" "$P/LICENSE"
 # A missing notice stops the release here.
-"$PYTHON" "$T/tools/release/notices.py" "$W" "$P" 'LICENSE.{}' "libyaml=$YAML_LICENSE"
+set -- "libyaml=$W/libyaml/License"
+if [ "$PLATFORM" = windows-x64 ]; then	# what Zig links into a program
+	set -- "$@" "zig=$ZIG_LIB/../LICENSE" "mingw-w64=$ZIG_LIB/libc/mingw/COPYING" \
+		"mingw-w64-notices=$ZIG_LIB/libc/mingw" \
+		"libcxx=$ZIG_LIB/libcxx/LICENSE.TXT" "libcxxabi=$ZIG_LIB/libcxxabi/LICENSE.TXT" "libunwind=$ZIG_LIB/libunwind/LICENSE.TXT"
+fi
+"$PYTHON" "$T/tools/release/notices.py" "$W" "$P" 'LICENSE.{}' "$@"
 rev() { git -C "$W/$1" rev-parse HEAD; }
 {
 	echo "athrill3 for $DESC"
@@ -103,17 +97,27 @@ rev() { git -C "$W/$1" rev-parse HEAD; }
 	echo "athrill-arm-common    $(rev athrill-arm-common)"
 	echo "athrill-device        $(rev athrill-device) (models, bindings/)"
 	echo "sljit                 $(rev sljit) (the JIT)"
-	echo "libyaml               linked statically"
+	echo "libyaml               $(rev libyaml) (linked statically)"
 	if [ "$PLATFORM" = windows-x64 ]; then
-		echo "compiler              MSVC $(sed -n 's/^set(CMAKE_C_COMPILER_VERSION "\(.*\)")$/\1/p' "$B"/CMakeFiles/*/CMakeCCompiler.cmake) (Visual Studio toolset ${VCToolsVersion:-?}), C runtime linked statically (/MT)"
+		echo "compiler              Zig $(zig version) (x86_64-windows-gnu); the C runtime is that of Windows (UCRT)"
 	else
 		echo "compiler              $(cc --version | head -1)"
 	fi
-	echo "build                 cmake -DCMAKE_BUILD_TYPE=Release -DATHRILL_DEVICE_STATIC_YAML=ON -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON ${EXTRA_SHOWN:-$EXTRA}"
+	echo "build                 cmake -S . -B build $OPTIONS"
 	echo "tests                 ctest: $TESTS"
 	echo "bindings              bindings/ next to athrill3 is found automatically (or set ATHRILL_DEVICE_BINDINGS_DIR)"
 	echo "JIT and tick skip     built in, off unless the run's device configuration has DEVICE_CONFIG_STM32_JIT 1 and DEVICE_CONFIG_DEVICE_TICK_SKIP 1"
 } > "$P/BUILD-INFO.txt"
-(cd "$W/dist" && tar czf "$NAME.tar.gz" "$NAME")
+# without the name of this machine's user
+(cd "$W/dist" && "$PYTHON" - "$NAME" << 'EOF'
+import sys, tarfile
+def plain(item):
+    item.uid = item.gid = 0
+    item.uname = item.gname = ""
+    return item
+with tarfile.open(sys.argv[1] + ".tar.gz", "w:gz") as tar:
+    tar.add(sys.argv[1], filter=plain)
+EOF
+)
 cat "$P/BUILD-INFO.txt"
 echo "$W/dist/$NAME.tar.gz"

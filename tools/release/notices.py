@@ -5,7 +5,8 @@
 
 <workspace> holds athrill, athrill-arm-common, athrill-device, athrill-target-stm32 and sljit side by side, at the
 commits of the binary. The pattern has {} for the part: LICENSE.{} or {}.txt. Parts from outside the workspace are
-given as <part>=<file>: libyaml always, and what else a package holds (a compiler's runtime, a header-only library).
+given as <part>=<file>: libyaml always, and what else a package holds (a compiler's runtime, a header-only library). A
+directory stands for each different copyright comment in the C sources below it.
 
 The texts come from the sources. If one is missing or not what is expected, nothing is written and the exit code is 1.
 """
@@ -52,6 +53,20 @@ def first_comment(path, words):
     return text[text.index("Copyright"):].replace("$FreeBSD$", "").strip() + "\n"
 
 
+def in_directory(directory):
+    """Each different comment with a copyright line in the C sources below a directory."""
+    notices = {}
+    for path in sorted(directory.rglob("*")):
+        if path.suffix.lower() in (".c", ".h", ".s"):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for comment in re.findall(r"(?ms)/\*.*?\*/|(?:^[ \t]*//[^\n]*\n)+", text):
+                if "copyright" in comment.lower():
+                    notices.setdefault(comment.strip(), path.relative_to(directory).as_posix())
+    if not notices:
+        raise ValueError(f"{directory}: no notices in its sources")
+    return "\n".join(f"{name}:\n\n{comment}\n" for comment, name in notices.items())
+
+
 def collect(workspace, given):
     texts = {part: read(workspace / path, words) for part, (path, words) in WHOLE.items()}
     for part, (sources, words) in IN_SOURCES.items():
@@ -60,7 +75,7 @@ def collect(workspace, given):
             by_notice.setdefault(first_comment(workspace / source, words), []).append(source)
         texts[part] = "\n".join(f"{', '.join(names)}:\n\n{notice}" for notice, names in by_notice.items())
     for part, path in given.items():
-        texts[part] = read(path, ("opyright",))
+        texts[part] = in_directory(Path(path)) if Path(path).is_dir() else read(path, ("opyright",))
     if "libyaml" not in texts:
         raise ValueError("libyaml=<file> is missing")
     return texts
