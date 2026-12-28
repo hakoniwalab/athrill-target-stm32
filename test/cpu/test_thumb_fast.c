@@ -13,6 +13,7 @@
 #include "memory_window.h"
 #include "t32_decode16.h"
 #include "t32_decode32.h"
+#include "same_memory.h"
 
 /* stubs of the emulator: one RAM window, nothing else on the bus */
 #define RAM_BASE	0x20000000U
@@ -123,12 +124,12 @@ static void compare(const char *what, uint32 insn, Std_ReturnType ea, Std_Return
 	const TargetCoreType *a, const TargetCoreType *b)
 {
 	checks++;
-	if ((ea != eb) || (memcmp(a, b, offsetof(TargetCoreType, context)) != 0) || (memcmp(mem_a, mem_b, RAM_SIZE) != 0)) {
+	if ((ea != eb) || (memcmp(a, b, offsetof(TargetCoreType, context)) != 0) || !same_memory(mem_a, mem_b, RAM_SIZE)) {
 		failures++;
 		if (failures <= 20) {
 			printf("FAIL %s insn %08x: err %d/%d pc %08x/%08x next %08x/%08x apsr %08x/%08x mem %s\n",
 				what, insn, ea, eb, a->reg.pc, b->reg.pc, a->reg.next_pc, b->reg.next_pc,
-				a->reg.apsr, b->reg.apsr, (memcmp(mem_a, mem_b, RAM_SIZE) == 0) ? "same" : "differs");
+				a->reg.apsr, b->reg.apsr, same_memory(mem_a, mem_b, RAM_SIZE) ? "same" : "differs");
 		}
 	}
 }

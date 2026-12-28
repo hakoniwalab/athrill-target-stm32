@@ -9,6 +9,7 @@
 #include "memory_window.h"
 #include "arm_common/arm_m_exception.h"
 #include "std_errno.h"
+#include "same_memory.h"
 
 #define ROM_BASE 0x08000000U
 #define ROM_SIZE 0x4000U
@@ -265,7 +266,7 @@ static int same_result(const char *name, Std_ReturnType ea, Std_ReturnType eb,
 {
 	checks++;
 	if ((ea == eb) && (ca == cb) && (xa == xb) && (dva == dvb) && (dwa == dwb)
-		&& (memcmp(a, b, offsetof(TargetCoreType, context)) == 0) && (memcmp(ram_a, ram_b, RAM_SIZE) == 0)) {
+		&& (memcmp(a, b, offsetof(TargetCoreType, context)) == 0) && same_memory(ram_a, ram_b, RAM_SIZE)) {
 		return 1;
 	}
 	failures++;
@@ -274,7 +275,7 @@ static int same_result(const char *name, Std_ReturnType ea, Std_ReturnType eb,
 			name, ea, eb, (unsigned long long)ca, (unsigned long long)cb,
 			(unsigned long long)xa, (unsigned long long)xb, a->reg.pc, b->reg.pc,
 			a->reg.next_pc, b->reg.next_pc, a->reg.apsr, b->reg.apsr,
-			dva, dvb, dwa, dwb, memcmp(ram_a, ram_b, RAM_SIZE) ? "diff" : "same");
+			dva, dvb, dwa, dwb, same_memory(ram_a, ram_b, RAM_SIZE) ? "same" : "diff");
 	}
 	return 0;
 }
