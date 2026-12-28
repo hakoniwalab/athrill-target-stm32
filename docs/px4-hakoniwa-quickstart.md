@@ -193,7 +193,7 @@ additional third-party notices. See the archive's `README.md` for the full list.
 
 - **UDP port in use.** Close any other app or duplicate viewer using UDP `19410` or `14550`, then reopen your viewer.
 - **Windows Defender Firewall prompt.** If Windows asks about network access for your viewer, allow access on private networks.
-- **macOS Gatekeeper blocks `athrill3`.** After the first launch attempt, open **System Settings > Privacy & Security** and choose **Open Anyway** for the blocked program. You can also build from source. [Apple's Gatekeeper instructions](https://support.apple.com/en-us/102445) · [Build from source](build-manual.md)
+- **macOS blocks `athrill3`.** This can happen when you downloaded the archive with a browser. After the first launch attempt, open **System Settings > Privacy & Security** and choose **Open Anyway** for the blocked program. You can also build from source. [Apple's Gatekeeper instructions](https://support.apple.com/en-us/102445) · [Build from source](build-manual.md)
 - **Linux reports a missing shared library.** Check that you're on Ubuntu 24.04 x86-64, including under WSL2, and that you extracted the entire archive. If the error names a missing system library, install the Ubuntu package that provides it.
 
 ## 11. Build from source
