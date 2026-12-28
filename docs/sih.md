@@ -12,7 +12,7 @@ QGroundControl talks MAVLink to it over TCP.
 
 [examples/px4-sih](../examples/px4-sih) does everything below: it makes the
 SD card image, selects the SIH airframe on the first run and boots PX4
-(from the repository, with the PX4 ELF built as in the README):
+(from the repository root, with PX4 built as in [Build from source](build-manual.md)):
 
 ```sh
 examples/px4-sih/run.sh ../PX4/build/px4_fmu-v5_default/px4_fmu-v5_default.elf
@@ -27,12 +27,14 @@ the example sets up, for running it by hand.
 
 ## What the board provides
 
+The model sources are in `athrill-device/src/models/`.
+
 | Part | Model | Use in SIH |
 |------|-------|------------|
-| F-RAM FM25V02A on SPI2 (chip select PF5) | `src/device/memory/fm25v02.c` | the parameters (`/fs/mtd_params`), kept in a host file |
+| F-RAM FM25V02A on SPI2 (chip select PF5) | `fm25v02.c` | the parameters (`/fs/mtd_params`), kept in a host file |
 | TELEM1 = USART2 (`/dev/ttyS1`), receive DMA (DMA1 stream 5) | `stm32_uart.c`, `stm32_dma.c` | MAVLink |
 | UART line to a TCP client | `stm32_uart_tcp.c` | QGroundControl, pymavlink |
-| microSD card on SDMMC1 (4-bit, DMA2 stream 6) | `stm32_sdmmc.c`, `src/device/memory/sdcard.c` | flight logs (ulog), the data manager, the parameter backup, kept in a host disk image |
+| microSD card on SDMMC1 (4-bit, DMA2 stream 6) | `stm32_sdmmc.c`, `sdcard.c` | flight logs (ulog), the data manager, the parameter backup, kept in a host disk image |
 | UART7 | console | NSH |
 
 Not present, and not needed for SIH: the PX4IO co-processor (its start
@@ -45,11 +47,11 @@ DEVICE_CPU_FREQ 216
 DEBUG_FUNC_ENABLE_SKIP_CLOCK 1
 DEVICE_CONFIG_STM32_BOOT_ADDR 0x08008000
 DISABLE_SYMBOL_UNDERSCORE 1
-DEVICE_CONFIG_STM32_BOARD fmu-v5
+DEVICE_CONFIG_DEVICE_TREE /absolute/path/to/athrill-device/boards/pixhawk4/pixhawk4.dtb
 DEVICE_CONFIG_STM32_CONSOLE_UART 7
 DEVICE_CONFIG_STM32_FRAM_FILE fram.bin
 DEVICE_CONFIG_STM32_UART2_TCP_PORT 5760
-DEVICE_CONFIG_STM32_SDCARD_IMAGE sd.img
+DEVICE_CONFIG_SDCARD_IMAGE sd.img
 ```
 
 - `DEVICE_CONFIG_STM32_FRAM_FILE`: the host file of the F-RAM contents
@@ -58,7 +60,7 @@ DEVICE_CONFIG_STM32_SDCARD_IMAGE sd.img
 - `DEVICE_CONFIG_STM32_UART<n>_TCP_PORT`: UART `n` (1 to 8) is connected
   to one TCP client on `127.0.0.1:<port>`; only the local host can
   connect. Without a client its output is dropped.
-- `DEVICE_CONFIG_STM32_SDCARD_IMAGE`: the microSD card, a raw disk image
+- `DEVICE_CONFIG_SDCARD_IMAGE`: the microSD card, a raw disk image
   (FAT32 without a partition table; the size is used in 512 KiB steps).
   Without it the slot is empty: PX4 reports "Missing FMU SD Card", and
   QGroundControl "Storage full: 0 MiB free".
@@ -86,6 +88,8 @@ file with them, or the debugger's serial input):
 ```
 sleep 4
 param set SYS_AUTOSTART 1100
+param set SER_TEL1_BAUD 921600
+param set MAV_0_RATE 0
 param save
 ```
 
@@ -95,25 +99,36 @@ magnetometer and GPS instead of the board's sensor drivers. It is stored
 in the F-RAM file and takes effect at the next start of Athrill. Without
 an SD card, also `param set SYS_DM_BACKEND 1` (the data manager in RAM).
 
+The launcher saves and checks the TELEM1 settings. To choose another rate, use `run.py` directly
+from the repository root, for example:
+
+```sh
+python3 examples/px4-sih/run.py ../PX4/build/px4_fmu-v5_default/px4_fmu-v5_default.elf --baud 115200
+```
+
 ## Run and fly
 
-```
-athrill3 -c1 -m memory.txt -d device_config.txt -t -1 px4_fmu-v5_default.elf
+After the launcher prepares the files, stop it and run by hand from `examples/px4-sih`.
+Use the generated `device_config.run` with the absolute DTB path and put the ELF in this directory.
+
+```sh
+athrill3 -c1 -m memory.txt -d device_config.run -t -1 px4_fmu-v5_default.elf
 ```
 
 `-t -1` runs until stopped (Ctrl+C); `-t <clocks>` stops after that many
 virtual clocks (216 M per second of virtual time).
 
 PX4 boots with `Loading airframe: /etc/init.d/airframes/1100_rc_quad_x_sih.hil`
-and starts MAVLink on `/dev/ttyS1` (57600 baud, 2000 B/s). Connect
-QGroundControl with a TCP link to `127.0.0.1:5760` (Application Settings,
+and starts MAVLink on `/dev/ttyS1` (TELEM1, 921600 bit/s by default,
+`MAV_0_RATE` set to 0). Connect QGroundControl with a TCP link to
+`127.0.0.1:5760` (Application Settings,
 Comm Links), or pymavlink with `tcp:127.0.0.1:5760`. The vehicle stands at
 PX4's SIH home (Zurich).
 
 ## More than one MAVLink client, or UDP
 
-The TCP port takes one client at a time, as TELEM1 is one serial line. To
-give MAVLink to several programs, or to a program that reads UDP, put a
+The TCP port takes one client at a time, as TELEM1 is one serial line. For direct UDP, see
+[UARTs](configuration.md#uarts). To share the TCP link, put a
 MAVLink router in front of it: it is the one TCP client and forwards every
 message to each UDP output, and their commands back to PX4.
 

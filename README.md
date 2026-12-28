@@ -4,14 +4,14 @@
 [![px4](https://github.com/hakoniwalab/athrill-target-stm32/actions/workflows/px4.yml/badge.svg)](https://github.com/hakoniwalab/athrill-target-stm32/actions/workflows/px4.yml)
 
 **PX4, ArduPilot and Zephyr, built for real STM32F7 and STM32H7 boards, run unchanged on your computer. The boards
-are built from their Devicetree, and every run driven by virtual time repeats bit for bit.**
+are built from their Devicetree. With fixed inputs at virtual times, the checked flights repeat bit for bit.**
 
 ![QGroundControl (left) takes off and flies "Go to location" legs with PX4 SIH on the emulated Pixhawk 4; PX4's own console (right) reports PX4 v1.17.0 on an STM32F76x, the arming, the ULog file and the takeoff. 4x speed.](docs/qgc-flight.gif)
 
 *QGroundControl flying PX4 v1.17.0 on the emulated Pixhawk 4, with PX4's console on the right (4× speed).*
 
 This is the Armv7-M (Cortex-M7) target of [Athrill](https://github.com/toppers/athrill), a lightweight
-microcontroller emulator with an exact virtual clock. The firmware is the file you would flash: the same ELF,
+microcontroller emulator with an exact virtual clock. The emulator loads the board firmware ELF,
 with its RTOS, interrupts, DMA and drivers. Nothing is rebuilt for the host.
 
 ## Where to start
@@ -21,7 +21,9 @@ with its RTOS, interrupts, DMA and drivers. Nothing is rebuilt for the host.
 | **Fly PX4 and watch it in 3D in [Hawkeye](https://github.com/PX4/Hawkeye)**, or from QGroundControl | one download, no build (macOS, Linux, WSL2 on Windows) | [PX4 and Hakoniwa quickstart](docs/px4-hakoniwa-quickstart.md) |
 | See the vehicle's true motion in a browser next to Hawkeye, with Hakoniwa Drone or Gazebo physics | a Business Pack Recipe that builds it (macOS, WSL2) | [Fly in Hakoniwa](#fly-in-hakoniwa-processor-in-the-loop) |
 | Run PX4 SIH, Zephyr or ArduPilot without Hakoniwa | the release `athrill3` | [Try it in two minutes](#try-it-in-two-minutes) |
-| Understand what board-firmware regression tests can cover beyond SITL | architecture comparison and upstream PX4 trial plan | [Beyond SITL: target-firmware regression testing](docs/px4-regression-coverage.md) |
+| Run two PX4 boards in one process with a shared aircraft world | a multi-instance build | [Two machines](docs/two-machines.md) |
+| Connect PX4 to Raspberry Pi OS over CAN | a multi-instance build with the bus and Armv8-A CPU module | [PX4 and Raspberry Pi OS on CAN](examples/px4-raspberry-pi-can) |
+| Check a board-firmware regression beyond SITL | PX4 trial results and plans | [Beyond SITL](docs/px4-regression-coverage.md) |
 
 ## What runs
 
@@ -29,9 +31,14 @@ with its RTOS, interrupts, DMA and drivers. Nothing is rebuilt for the host.
 | --- | --- | --- |
 | PX4 v1.17.0 `px4_fmu-v5_default` | Pixhawk 4 (STM32F765) | SIH flight from QGroundControl; PX4's own drivers on the emulated sensor chips; the Hakoniwa Drone x500 in MuJoCo, flown by those drivers |
 | PX4 v1.17.0 `px4_fmu-v6c_default` | Pixhawk 6C (STM32H743) | arms and flies the x500 in Hakoniwa |
-| ArduCopter V4.7.2, the official `Pixhawk4` binary | Pixhawk 4 | boots with its own drivers, flies the x500; faster than ArduPilot's Renode setup |
+| ArduCopter V4.7.2, the official `Pixhawk4` binary | Pixhawk 4 | boots with its own drivers and flies the x500 |
 | ArduCopter V4.7.2 `Pixhawk6C` | Pixhawk 6C | flies the x500 in Hakoniwa |
 | Zephyr samples, built for Zephyr's `nucleo_f767zi` and `nucleo_h743zi` | NUCLEO-F767ZI, NUCLEO-H743ZI | `hello_world`, `synchronization`, `philosophers` |
+
+PX4 on Pixhawk 4 or 6X exchanges DroneCAN traffic with Raspberry Pi OS on a Zero 2 W in one process.
+The [CAN example](examples/px4-raspberry-pi-can) needs `dtc`, the board ELF and an unpacked 64-bit OS image.
+Build the STM32 host with multi-instance and `-DATHRILL_DEVICE_BUILD_BUS=ON` and the Armv8-A CPU module
+with the same core. Use `--seed 1` to compare two runs.
 
 The same Athrill core also runs PX4 and Zephyr on RISC-V: see
 [Athrill RISC-V](https://github.com/hakoniwalab/athrill-target-riscv).
@@ -42,12 +49,13 @@ There is no board code in this target. A board is a Devicetree blob from
 [athrill-device](https://github.com/hakoniwalab/athrill-device), and the blob names the models Athrill builds: the
 STM32 USART, SPI, I2C, DMA, timers and PWM, GPIO, EXTI, SDMMC, and the sensor chips on their buses.
 
-- The SoC description is Zephyr's own `stm32f765Xi.dtsi` or `stm32h743Xi.dtsi`, included unchanged.
+- The F7 and H7 board layers include Zephyr's `stm32f765Xi.dtsi` and `stm32h743Xi.dtsi` and add Athrill-specific
+  peripheral descriptions.
 - The Nucleo boards include Zephyr's whole board file, `nucleo_f767zi.dts`. A Zephyr application built for that
   board and the board Athrill emulates come from one description.
 - A node that is enabled but has no model stops Athrill at start with its path. Nothing is silently left out.
-- The Pixhawk boards have regression references (instruction count, console, F-RAM, SD card image). CI compares
-  Pixhawk 4's on every change.
+- The Pixhawk boards have regression references (instruction count, console, F-RAM, SD card image). CI checks
+  Pixhawk 4 on pushes to main and pull requests.
 
 To add a board, see
 [Adding a board from a Devicetree](https://github.com/hakoniwalab/athrill-device/blob/main/docs/adding-a-board.md).
@@ -61,13 +69,18 @@ You need one of:
   On WSL2, work in the Linux file system (for example `~/athrill`), not under `/mnt/c`.
 - Windows 11 x64, natively (no WSL2): run the commands below in **Git Bash** from
   [Git for Windows](https://gitforwindows.org), which brings git, curl, tar and `sha256sum`, with Python 3 installed
-  for Windows. The `athrill3.exe` download needs no Visual Studio or other runtime.
+  for Windows. If the release has no Windows x64 archive, [build with Zig](docs/build-windows.md) and set
+  `ATHRILL3` to the absolute path of the installed `athrill3.exe`. The Hakoniwa quickstart uses WSL2.
 
 ### PX4 on Pixhawk 4
 
-In an empty directory, download `athrill3` for your system (macOS arm64, Linux x86_64 or Windows x64) and the PX4 ELF.
-[versions.txt](versions.txt) gives `tools/versions.sh` the release and the athrill-device commit for the Pixhawk 4
-Devicetree. Keep the two checkouts side by side.
+In an empty directory, get the PX4 ELF and the emulator for your system. [versions.txt](versions.txt) selects
+the release and the athrill-device commit. Keep the two checkouts side by side. For a local Windows build, skip
+the emulator download and unpacking and set `ATHRILL3` after sourcing `tools/versions.sh`. The examples need the
+pinned athrill-device board files.
+
+The emulator archive includes `BUILD-INFO.txt`, `LICENSE` and component notices named `LICENSE.*`. Keep
+`bindings/` beside the executable or set `ATHRILL_DEVICE_BINDINGS_DIR` to its path.
 
 ```sh
 git clone https://github.com/hakoniwalab/athrill-target-stm32.git
@@ -83,9 +96,10 @@ git -C athrill-device checkout -q "$ATHRILL_DEVICE_COMMIT"
 ```
 
 Run the later commands from this directory in the same shell. In a new shell, source
-`athrill-target-stm32/tools/versions.sh` again from this directory.
+`athrill-target-stm32/tools/versions.sh` again and reset `ATHRILL3` if you built it locally.
 
-For a headless PX4 SIH flight and a ULog, follow [Repeating a run and comparing it](docs/verification.md#repeating-a-run-and-comparing-it).
+For a headless PX4 SIH flight and a ULog, follow
+[Repeating a run and comparing it](docs/verification.md#repeating-a-run-and-comparing-it).
 
 For PX4 SIH with QGroundControl, run
 
@@ -114,9 +128,8 @@ See [examples/zephyr](examples/zephyr) to check all six sample runs or build the
 
 ### ArduPilot on Pixhawk 4
 
-For ArduPilot, take the official binary from ArduPilot's firmware server. ArduPilot is GPL-3.0, so this project
-does not redistribute it; the version directory and the SHA-256 pin the file the results come from (ArduCopter
-V4.7.2 for the Pixhawk 4):
+Install `pymavlink` with `python3 -m pip install pymavlink` before the MAVLink check. Use the official
+ArduCopter V4.7.2 ELF for Pixhawk 4 and check its SHA-256. ArduPilot is GPL-3.0.
 
 ```sh
 curl -LO https://firmware.ardupilot.org/Copter/stable-4.7.2/Pixhawk4/arducopter.elf
@@ -125,15 +138,15 @@ athrill-target-stm32/examples/ardupilot-bench/run.sh arducopter.elf 4320000000 "
 python3 athrill-target-stm32/examples/ardupilot-bench/check-mavlink.py athrill-target-stm32/examples/ardupilot-bench/mavlink.raw
 ```
 
-ArduCopter boots with its own drivers for 20 virtual seconds and ends with `steps=722036516` and
-`FINAL pc=0x08138a48`, the same on every run. `check-mavlink.py` (needs pymavlink) reports 23 HEARTBEAT messages
-on TELEM1. [examples/ardupilot-bench](examples/ardupilot-bench) and [docs/ardupilot.md](docs/ardupilot.md) have
-more, and [docs/hakoniwa.md](docs/hakoniwa.md#ardupilot) flies it.
+The bench stops at its clock limit after 20 virtual seconds with exit status 1. With the board of `versions.txt`
+it ends with `steps=1081416779` and `FINAL pc=0x08138a48`, the same on every run, and `check-mavlink.py` reports 23
+HEARTBEAT messages on TELEM1.
+See [the bench](examples/ardupilot-bench), [ArduPilot](docs/ardupilot.md) and [flights](docs/hakoniwa.md#ardupilot).
 
 ## Fly in Hakoniwa (Processor-in-the-Loop)
 
-Download one quickstart archive for your OS to fly the PX4 x500 and watch its telemetry in Hawkeye or
-QGroundControl. The archive runs without the Business Pack. See the [PX4 and Hakoniwa quickstart](docs/px4-hakoniwa-quickstart.md).
+Download the v1.1.1 quickstart archive for macOS or Linux (WSL2 on Windows) to fly the PX4 x500 and watch
+its telemetry in Hawkeye or QGroundControl. See the [PX4 and Hakoniwa quickstart](docs/px4-hakoniwa-quickstart.md).
 
 **Choose the vehicle's physics.** The same stock PX4 ELF (`px4_fmu-v5_default.elf`, PX4 v1.17.0) on the emulated
 Pixhawk 4, with the physics inside the Athrill process, flown from QGroundControl and drawn in 3D in a browser. A
@@ -194,6 +207,9 @@ device and both links are in athrill-device
 stops on schedule or from a browser: PX4 detects the failure from the telemetry and the x500 falls. The firmware's
 own DShot driver runs unchanged, the timer DMA burst included ([docs/dshot.md](docs/dshot.md)).
 
+The [PX4 regression trials](docs/px4-regression-coverage.md#3-historical-px4-regressions-as-trials) include the
+Pixhawk 6C DShot 3D neutral-command reproduction for PX4 #26685. The IMU FIFO trial is planned.
+
 ## ArduPilot, and a race with Renode
 
 ArduPilot also runs this firmware on Renode, so we compared the two on one Apple M2 Pro with the same ELF and the
@@ -220,10 +236,10 @@ fast, what its device models leave out, and how a model can be made closer to th
 
 ## Faster: a block JIT and tick skip
 
-Two options make the same runs about 1.8 times faster, **with every output bit-identical**:
+The November 2026 measurements below compare three execution settings.
 
-- **The JIT** translates each basic block of the firmware that runs often into host code once, with
-  [sljit](https://github.com/zherczeg/sljit), and chains the blocks. Instructions it does not translate, device accesses and exceptions take the interpreter's own code.
+- **The JIT** translates eligible hot blocks into host code with [sljit](https://github.com/zherczeg/sljit)
+  and chains them. The interpreter handles other instructions, device accesses and exceptions.
 - **Tick skip** ([athrill-device](https://github.com/hakoniwalab/athrill-device/blob/main/docs/design/tick-skip.md))
   ticks a device model only when that tick can change something: a timer before its next event, an idle UART or a GPIO
   port is skipped.
@@ -238,17 +254,20 @@ Real-time factor on an Apple M2 Pro, the same binary, mean of 2 runs (2026-11-10
 | ArduCopter V4.7.2, the idle loop executed (80 virtual s) | 1.19 | 1.75 | **2.15** |
 | Zephyr `philosophers`, NUCLEO-F767ZI (30 virtual s) | 0.51 | 0.52 | **0.63** |
 
-In every row the three runs give the same output: PX4's console, the SIH run's F-RAM and whole SD card image (equal to
-the published run), ArduCopter's MAVLink bytes, Zephyr's console, and the number of executed instructions. A
+For each workload the interpreter, JIT and JIT with tick skip produced matching outputs in these measurements.
+The checks covered PX4's console, SIH's F-RAM and whole SD image (equal to the published run),
+ArduCopter's MAVLink bytes, Zephyr's console and the instruction count. A
 differential test runs the interpreter and the JIT side by side on the same state and compares the whole core after
 every call ([test/cpu/test_stm32_jit_diff.c](test/cpu/test_stm32_jit_diff.c)).
 
-The release's `athrill3` has both built in. They are off by default; a run turns them on with two lines in its
-device configuration ([Turn on the JIT and tick skip](docs/build-macos.md#6-turn-on-the-jit-and-tick-skip)).
+The release build includes both options. Both default to off at run time.
+See [how to enable them](docs/build-macos.md#6-turn-on-the-jit-and-tick-skip).
+The JIT waits for 16 eligible arrivals by default. `DEVICE_CONFIG_STM32_JIT_THRESHOLD 0` allows translation
+on the first arrival. See [Configuration](docs/configuration.md).
 
-The JIT is an experiment. It is tested on Apple silicon and on x86_64 Linux (WSL2, Ubuntu 24.04): there too the PX4
-bench and the SIH flight give the same instruction count, console, F-RAM and SD card image with it as without it
-(2026-11-20). Zephyr's `philosophers` spends its time waiting for its
+On 2026-11-20, the PX4 bench and SIH flight on x86_64 Linux (WSL2, Ubuntu 24.04) matched with and without
+the experimental JIT. The checks covered instruction count, console, F-RAM and SD card image.
+Zephyr's `philosophers` spends its time waiting for its
 console: the UART model takes the frame time of each character at the configured baud rate, and Zephyr polls it.
 Neither option shortens that wait.
 
@@ -268,9 +287,13 @@ Neither option shortens that wait.
   <img alt="Altitude over time: setpoint, SIH ground truth and EKF2 estimate within about 0.1 m of each other from takeoff through the 2.5 m hover to touchdown" src="docs/verification/altitude-light.png" width="720">
 </picture>
 
-CI boots the release PX4 ELF on every change and compares it with the board's regression reference.
+CI uses the PX4 v1.17.0 ELF from v0.1.1 for the Pixhawk 4 regression reference. The MAVLink flight needs pymavlink.
 [Repeating a run and comparing it](docs/verification.md#repeating-a-run-and-comparing-it) shows how to run the headless
 flight on its own, extract the ULog and compare it. Compare TCP-driven flights by event order and timing in their logs.
+
+With multi-instance enabled, `athrill3 --test FILE --record run.txt --junit run.xml` drives the console in
+virtual time. Set `DEVICE_CONFIG_STATE_HASH 1` to compare final registers and memory.
+See [Verification](docs/verification.md#console-tests-and-final-state).
 
 On the Mac (M2 Pro) PX4 v1.17.0 SIH hovered at RTF 2.22 with QGroundControl and SD logging (2026-11-04, interpreter;
 the SIH scenario with the JIT and tick skip is in [Faster](#faster-a-block-jit-and-tick-skip))
@@ -278,22 +301,18 @@ the SIH scenario with the JIT and tick skip is in [Faster](#faster-a-block-jit-a
 
 ### PX4's own bench tests
 
-PX4's bench-test suite, [px4bench](https://docs.px4.io/main/en/test_and_ci/bench_testing.html), qualifies firmware
-on a real board: boot health, parameter, mission and log stress, reboots and a mission flight. It runs unchanged on
-Athrill over TCP, with PX4's SIH or with the Hakoniwa Drone in process, where the flight goes through the
-firmware's own sensor drivers: [docs/px4bench.md](docs/px4bench.md).
+[px4bench](docs/px4bench.md) runs over TCP. On PX4 v1.17.0 one `param_stress` check fails and
+`storage_stress` skips. SIH runs the upstream mission. In-process Hakoniwa uses `flight_mission_physics.py`.
 
 ## Debugging with GDB or LLDB
 
-`athrill3 -g<port>` starts a GDB remote server. Break in a PX4, ArduPilot or Zephyr driver, step, read the
-backtrace, registers (FPU included) and memory, from GDB, LLDB or VS Code. [docs/debugging.md](docs/debugging.md)
-has the steps.
+On macOS and Linux, start a single machine with `athrill3 -g<port>` in a build with GDB RSP enabled.
+Use the firmware ELF in GDB or LLDB. Native Windows builds lack the remote server. See [Debugging](docs/debugging.md).
 
 ## Build
 
 Build `athrill3` with the [Hakoniwa Business Pack](https://github.com/hakoniwalab/hakoniwa-business-pack) Recipe
-`athrill-stm32-build`. It fetches every source at a pinned commit, builds with the JIT and tick skip, runs a
-bare-metal smoke test and installs into the Business Pack workspace, with a Receipt of what was built:
+`athrill-stm32-build`. Check the Recipe's plan for its revisions and the installed receipt for the commits built.
 
 | Host | Guide |
 | --- | --- |
@@ -301,8 +320,10 @@ bare-metal smoke test and installs into the Business Pack workspace, with a Rece
 | Ubuntu 24.04, x86_64 or arm64 (also WSL2) | [docs/build-linux.md](docs/build-linux.md) |
 | Windows 11 x64, native with Zig (no WSL2) | [docs/build-windows.md](docs/build-windows.md) |
 
-For development and CI, [docs/build-manual.md](docs/build-manual.md) builds from the five checkouts with CMake and
-runs the whole test suite, builds `build-fast/athrill3` with the JIT and tick skip, and builds PX4 itself.
+[Build from source](docs/build-manual.md) covers CMake, CTest and building PX4 on macOS and Linux.
+The standard release build has multi-instance off. Add `-DATHRILL_ENABLE_MULTI_INSTANCE=ON` to run
+[several boards](docs/two-machines.md). On macOS and Linux, add `-DATHRILL_BUILD_CPU_MODULE=ON` to build
+`athrill-cpu-stm32.so` for another target's host. Use `--machine --cpu` to mix targets.
 
 ## The emulated hardware
 
@@ -310,15 +331,15 @@ runs the whole test suite, builds `build-fast/athrill3` with the JIT and tick sk
 | --- | --- |
 | CPU | Cortex-M7 / Armv7-M Thumb-2, DSP, FPv5-D16; NVIC (lines from the Devicetree), SysTick, exceptions |
 | Instructions | decoders generated from Arm's machine-readable architecture data; execution in shared Arm pseudo-code ([athrill-arm-common](https://github.com/hakoniwalab/athrill-arm-common)), with fast paths checked against it bit for bit; compared with QEMU |
-| Communications | USART/UART (interrupt, DMA and polling receive), with a localhost TCP bridge for MAVLink |
-| Buses and timing | SPI (F7 and the H7 SPI v2), I2C, DMA and DMAMUX, EXTI, timers and PWM outputs |
+| Communications | USART/UART (interrupt, DMA and polling receive), with TCP, UDP or a simulated serial bus |
+| Buses and timing | SPI (F7 and the H7 SPI v2), I2C, DMA and DMAMUX, EXTI, timers, PWM, DShot and CAN overlays |
 | Storage | FM25V02A F-RAM on SPI, microSD on SDMMC with DMA, both backed by host files |
 | Sensor chips | ICM-20689, ICM-42688-P, BMI055, MS5611, IST8310, u-blox M8 |
 
 These are functional register-level models of what the firmware uses, with an exact virtual clock (one instruction
 is one clock), not cycle- or electrically accurate substitutes for the silicon. What a board does not model is listed
-in its Devicetree; on the Pixhawk boards the PX4IO co-processor and USB are not modelled. The emulation is not a
-substitute for board-level electrical, safety or flight validation.
+in its Devicetree. On the Pixhawk boards the PX4IO co-processor is absent and USB OTG has startup registers only.
+The emulation is not a substitute for board-level electrical, safety or flight validation.
 
 ## Related work
 
@@ -327,7 +348,7 @@ record and replay, and [Renode](https://ardupilot.org/dev/docs/renode-emulation.
 ArduPilot and, since 2026-09, flies it with ArduPilot's SITL physics. Athrill's differences:
 
 - unmodified firmware of three kinds (PX4, ArduPilot, Zephyr) on boards built from Zephyr's Devicetree;
-- external physics (Hakoniwa, MuJoCo), faster than real time;
+- external physics (Hakoniwa, MuJoCo), faster than real time in the November 2026 Pixhawk 4 tests;
 - decoders generated from Arm's data, and a strict mode that a whole PX4 flight matches bit for bit.
 
 [docs/athrill.md](docs/athrill.md) explains Athrill and how it differs from QEMU and Renode, and
@@ -336,7 +357,8 @@ comparison above, on ArduCopter; against QEMU, none. Feedback on test cases, mis
 
 ## Documents and license
 
-- [Configuration reference](docs/configuration.md): every STM32 target parameter
+- [STM32 CPU, board and device configuration](docs/configuration.md)
+- [Two machines](docs/two-machines.md), [PX4 and Raspberry Pi OS on CAN](examples/px4-raspberry-pi-can)
 - [Athrill, and how it differs from QEMU and Renode](docs/athrill.md)
 - [Design decisions](docs/design.md), [survey of existing approaches](docs/survey.md)
 - [Testing](docs/testing.md), [verification](docs/verification.md), [performance](docs/performance.md)

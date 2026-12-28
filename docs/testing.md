@@ -9,42 +9,52 @@ implementation, and a decoder cross-check.
 
 ## Status
 
-What is in place on 2026-11-04 and what is planned. "CTest" means it runs
-with `(cd build && ctest)` (36 tests, all passing on macOS and WSL2), and
-in CI on Linux and macOS ([ctest workflow](../.github/workflows/ctest.yml)).
+Use `ctest --test-dir build -N` to list the configured tests and `ctest --test-dir build --output-on-failure`
+to run them. The target and athrill-device each register tests. CI runs CTest on Linux and macOS
+([ctest workflow](../.github/workflows/ctest.yml)).
 
 | Check | Status |
 | --- | --- |
 | Decoder cross-check against GNU objdump and llvm-objdump | done ([decoder](decoder.md)) |
-| Instruction tests compared with QEMU (`test/insn`, 12 groups incl. floating point and exceptions) | in CTest, in the default and the strict mode |
+| Instruction tests compared with QEMU (`test/insn`, including floating point and exceptions) | in CTest, in the default and the strict mode |
 | Fast executors against the pseudo-code on random encodings and states (`test/cpu`) | in CTest |
 | Host-FPU fast path against the pseudo-code on random operands | in athrill-arm-common's tests |
-| Peripheral and sensor-chip unit tests (`test/device`, 8 programs) | in CTest |
+| Peripheral and sensor-chip tests (athrill-device), DWT and Pixhawk 6C sensors (`test/device`) | in CTest |
 | Coverage report (`tools/coverage.sh`) | available, run by hand |
 | PX4 `px4_fmu-v5_default` boots to NSH | done |
-| PX4 SIH flight: determinism, EKF2, control, MAVLink | done, by hand: [examples/px4-sih/verify](../examples/px4-sih/verify) ([verification](verification.md)) |
+| PX4 SIH flight: determinism, EKF2, control, MAVLink | CI checks the headless flight and log. Run [full verification](verification.md) for MAVLink. |
 | Step-by-step comparison of random instruction sequences with QEMU | planned |
-| Comparison with Renode (whole chip, boot logs, traces, speed) | planned; Renode is not in the toolchain image yet |
+| ArduCopter comparison with Renode | [Boot traces and speed](ardupilot.md) with and without physics |
 | NuttX ostest on an STM32F7 board configuration | planned |
-| ChibiOS / ArduPilot | planned (stage 3) |
-| CI: CTest on Linux and macOS | in place ([ctest workflow](../.github/workflows/ctest.yml)) |
-| CI: PX4 bench (compared with the regression reference) and SIH verification without MAVLink, on Linux, with the v0.1.1 release firmware | in place ([px4 workflow](../.github/workflows/px4.yml)) |
+| ChibiOS / ArduPilot | ArduCopter boots in CI and [flies in Hakoniwa](hakoniwa.md#ardupilot) |
+| CI: Pixhawk 4 PX4 bench, SIH and ArduCopter V4.7.2 bench | [Firmware checks](#9-firmware-checks-in-ci-and-before-a-release) |
+
+### Which tests are built
+
+With Python 3 and `sh`, the target checks include:
+
+- `cpu-host-function` for the host-function library, `machine-single-instance` for races and
+  `machine-single-instance-missing-memory` for the missing memory map.
+- `iwdg-system-reset` for watchdog reset, `hello-state-hash` for the final state, `sd-file-reader` for SD
+  extraction, `console-check` and `console-input` for the console, and `ardupilot-dos-oracle`.
+- `gdb-remote-hello` with GDB RSP and an Arm GDB, and `stm32-jit-diff` with the JIT enabled at build time.
+
+The single-instance build checks rejection of multi-instance options with `machine-cli-F` and `machine-console-B8`.
+With `ATHRILL_ENABLE_MULTI_INSTANCE=ON`, CTest registers the `machine-cli-*`, `machine-console-*` and
+`machine-multi-instance*` families and `test-file-console`. On macOS and Linux it also runs
+`test-file-copies`, `machine-console-endpoint`, `px4-two-machines-syntax` and `px4-two-machines-config`.
+Run the [PX4 and Raspberry Pi OS CAN example](../examples/px4-raspberry-pi-can) separately.
 
 ## 1. Toolchain (Docker)
 
-All test programs and firmware are built in one Docker image,
-[docker/Dockerfile](../docker/Dockerfile): PX4's own build image
-(`px4io/px4-dev:v1.17.0-beta1`, with the Arm GNU toolchain `arm-none-eabi-gcc`
-13.2 that PX4 uses for Pixhawk) plus the reference tools (QEMU's Cortex-M7
-machine `mps2-an500`, llvm-objdump). PX4 `px4_fmu-v5`, NuttX for the ostest
-and the hand-written tests all use the same compiler.
+The [Docker image](../docker/Dockerfile) regenerates the bare-metal instruction tests with the Arm GNU
+toolchain and QEMU. CMake builds the host tests. CI downloads and checks the PX4 and ArduCopter ELFs.
 
 ```bash
 docker build -t athrill-stm32-toolchain docker/
 ```
 
-Renode joins the image once its Linux package for the host architecture is
-checked.
+Run `test/insn/build.sh` to regenerate the instruction test ELFs and QEMU references.
 
 ## 2. Instruction set
 
@@ -73,11 +83,9 @@ r0-r6, r8-r12 and LR to random values, runs one instruction and prints all of
 them (and the memory a store wrote), so a wrong result or a register changed
 by mistake shows.
 
-`test/insn/build.sh` builds each program twice, for this target (STM32F7
-USART) and for QEMU's `netduinoplus2` (STM32F4 USART, a Cortex-M4 whose
-Armv7-M integer instructions mean the same), with the same instructions at
-the same addresses but for the USART register offsets; the QEMU run's output
-is kept as `<test>.expected`. CTest (`insn-<test>`, `test/insn/run.sh`) runs
+The script builds each program for this target and for QEMU. Integer and exception references use
+`netduinoplus2` (Cortex-M4). Floating-point references use `mps2-an500` (Cortex-M7).
+The QEMU output is kept as `<test>.expected`. CTest (`insn-<test>`, `test/insn/run.sh`) runs
 the program on Athrill and compares its output with that file line by line.
 The expected values thus come from an implementation independent of Athrill
 and of whoever writes the test.
@@ -106,16 +114,12 @@ measures its pseudo-code by its own unit tests (`tools/coverage.sh` there).
 The stacked frame on exception entry, priorities and preemption,
 tail-chaining, lazy floating-point stacking, SysTick, PendSV, SVCall and
 exception return (EXC_RETURN): `exc.S` ("Exception test" below), compared
-with QEMU. A comparison with Renode is planned.
+with QEMU.
 
-## 5. The whole chip: Renode (planned)
+## 5. ArduCopter on Renode
 
-Renode models the STM32F7 with its peripherals. The same firmware runs on
-Athrill and on Renode, and their behaviour is compared: peripheral register
-sequences, NuttX and PX4 boot logs and, with execution traces, the
-instruction stream up to the first difference. Renode is used as an external
-tool only (design decision 8). The same runs also compare the speed of the
-two.
+The [ArduCopter comparison](ardupilot.md#results) covers boot traces and speed with and without physics.
+It uses the same Pixhawk 4 ELF on both emulators. Renode runs as an external tool.
 
 ## 6. Operating systems
 
@@ -124,24 +128,21 @@ two.
 - NuttX ostest on an STM32F7 board configuration of NuttX (for example
   Nucleo-F767ZI), with the NuttX version PX4 uses, to run to the end and
   pass (planned).
-- ChibiOS tests with ArduPilot (planned, stage 3).
+- ArduCopter on ChibiOS boots on Pixhawk 4 and flies in Hakoniwa on Pixhawk 4 and 6C.
 
 ## 7. Peripherals and sensor chips
 
-In CTest (`test/device`): the timers, the UARTs (with receive DMA), SPI with
-the MS5611, DMA with the ICM-20689, I2C with the IST8310, the u-blox GPS,
-the F-RAM and the SDMMC with the SD card. Unit tests per peripheral against the STM32F7 reference manual: register
-reads and writes, status bits, interrupts, DMA transfers. Sensor chips: the
-registers their PX4 drivers use (identification, setup, data-ready, data).
-The same form as the RISC-V target's UART and timer unit tests.
+The target's `test/device` supplies `device-arm-m-dwt` and `device-v6c-sensors`.
+Peripheral and chip tests live in athrill-device. They check registers, status bits, interrupts and DMA
+transfers, including the sensor registers the firmware uses for identification, setup and data.
 
 ## 8. Rules carried over from the RISC-V target
 
-- Every speed-up gives byte-identical output to one-instruction-at-a-time
-  execution.
+- The design goal is byte-identical output. Current checks compare fast and strict modes, JIT and interpreter,
+  and selected firmware outputs. See [performance](performance.md) for the open single-instruction comparison.
 - Athrill can write an execution trace (with the virtual clock) for
   comparisons with other implementations.
-- All tests run automatically (CTest), also in CI on Linux and macOS.
+- CTest runs the configured tests. Firmware checks use the scripts below.
 
 ### Floating-point tests
 
@@ -178,15 +179,19 @@ tests (same addresses: the stacked PCs are compared). FPCCR is printed
 without bit 10, which QEMU sets (SFRDY of Armv8-M), a reserved bit of
 Armv7-M.
 
-## 9. Firmware checks: every push, and before a release
+## 9. Firmware checks in CI and before a release
 
-Every push runs these in CI (`.github/workflows/px4.yml`), with `REGRESSION_STRICT=1`: a check that cannot compare
-fails instead of SKIP. Every console error or warning must be explained by the board's allow-list
-(`examples/console-check.py`).
+The [PX4 workflow](../.github/workflows/px4.yml) runs on pushes to main, pull requests and manual dispatch.
+It sets `REGRESSION_STRICT=1` and uses the PX4 v1.17.0 ELF from `v0.1.1` for the pinned reference.
+The console check uses the board's allow-list (`examples/console-check.py`).
+
+CI accepts SIH exit status 2 (partial pass) when pymavlink is missing and the MAVLink flight is skipped.
+It then installs pymavlink for the ArduCopter bench. Run [full SIH verification](verification.md) with
+pymavlink for the separate MAVLink flight.
 
 | Check | What it judges |
 | --- | --- |
-| `examples/px4-bench/check.sh` (PX4 release ELF, Pixhawk 4) | PX4's sensor drivers, EKF2, preflight; two identical runs; the athrill-device reference |
+| `examples/px4-bench/check.sh` (PX4 ELF from v0.1.1, Pixhawk 4) | PX4's sensor drivers, EKF2, preflight; two identical runs; the athrill-device reference |
 | `examples/px4-sih/verify/verify.sh` (same ELF) | determinism, the flight log, identity with the published run |
 | `examples/ardupilot-bench/check.sh` (ArduCopter V4.7.2 Pixhawk4, SHA-256 pinned) | boot, healthy IMU, compass and barometer, a 3D GPS fix, MAVLink until the end |
 

@@ -6,7 +6,7 @@ PX4 `px4_fmu-v5_default`, 216 MHz virtual clock.
 
 ## 1. Measurements
 
-| Measure | Before (2026-11-04 morning) | Now |
+| Measure | Before (2026-11-04 morning) | After round 1 (2026-11-04) |
 |---|---|---|
 | CPU-bound loop (200 M instructions, `ldr/str/add/push/bl/...`) | 3.8 s | 2.07 s (about 97 M instructions/s) |
 | PX4, first 1 G clocks (boot, CPU busy) | 150 s at the start of the day; 7.0 s after idle skip and batching | 4.0 s |
@@ -47,7 +47,7 @@ The console output of PX4 is identical before and after each step.
 
 ## 3. What was left after round 1
 
-Kept as written after round 1, with what became of each (round 2, section 4).
+These were the open questions after round 1. The notes below include later changes.
 
 - **The pseudo-code executors** take most of the remaining time: each
   instruction fills an input structure (register numbers, names, values) and
@@ -59,9 +59,9 @@ Kept as written after round 1, with what became of each (round 2, section 4).
   both with a strict mode.*
 - **Straight-line blocks** (decision 7 of the design): run a cached sequence
   of instructions without returning to the batch loop between them.
-  *Still open: the next step for speed.*
+  *The optional JIT now translates eligible hot blocks and chains them.*
 - **Device ticks** during boot: the timer and UART ticks loop over all
-  instances; a list of active ones would cut that. *Still open.*
+  instances. *Optional tick skip now omits unnecessary updates for models that report their next event.*
 - **Check against one-instruction-at-a-time execution**: a build with
   `ATHRILL_TARGET_BATCH_CLOCKS=1` should give the same console output.
   Ending batches only at writes changes when devices tick, so the total
@@ -69,7 +69,7 @@ Kept as written after round 1, with what became of each (round 2, section 4).
   wake-up points), while the output stays the same; this needs a written
   rule of what "identical" means. *Still open. Identity between runs of the
   same build, and between the fast and strict modes, is shown
-  ([verification](verification.md#determinism)).*
+  ([verification](verification.md#repeating-a-run-and-comparing-it)).*
 
 ## 4. Round 2: PX4 SIH under load (2026-11-04 afternoon)
 
@@ -128,9 +128,9 @@ Strict mode (`DEVICE_CONFIG_ARM_FP_MODE strict`, `DEVICE_CONFIG_ARM_EXEC_MODE
 strict`) keeps the pseudo-code-only path: every QEMU instruction test runs in
 both modes, and PX4 SIH takes off in both (strict about 25 % slower).
 
-Where the time goes now: the step itself (`execute_one`: the decode cache,
-the indirect call) about a third, the device ticks between batches about a
+In round 2, the step itself (`execute_one`: the decode cache,
+the indirect call) took about a third of the time, the device ticks between batches about a
 tenth, the floating-point loads and stores and the remaining generic
 executors the rest. About a quarter of PX4's instructions are its byte-wise
-`memset` loop, as on the board. The next step would be straight-line blocks
-(decision 7 of the design).
+`memset` loop, as on the board. See the
+[November JIT and tick skip measurements](../README.md#faster-a-block-jit-and-tick-skip).

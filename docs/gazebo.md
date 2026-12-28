@@ -41,17 +41,14 @@ Two ways:
   `athrill-pixhawk-px4-gazebo-x500-viewer`. This is the way to start.
 - **Headless, with this repository's release `athrill3`**: athrill-device's
   [`board/gazebo/README.md`](https://github.com/hakoniwalab/athrill-device/blob/main/board/gazebo/README.md). It
-  builds only the sensor device, takes this repository's v0.5.0 release `athrill3` and PX4 ELF, and checks a take-off
+  builds the sensor device, uses the emulator and PX4 ELF selected by `board/gazebo/versions.txt` and checks a take-off
   to 2.5 m and a hover with `examples/px4-hakoniwa/fly.py`. QGroundControl can fly it too (a TCP link to
   `127.0.0.1:5760`), but nothing draws the vehicle.
 
 ### With QGroundControl and a 3D view
 
-The Recipe fetches and builds everything inside the Business Pack workspace and installs nothing outside it. The
-parts of this flight are at pinned commits (this repository, athrill-device, Athrill, PX4's Gazebo models, the
-sensor adapters, the pacer, the web bridge's configuration and the viewer). The Hakoniwa core, the PDU tools and the
-web bridge program are the workspace's Foundation, built from their repositories' default branches. It builds its own `athrill3`, with Hakoniwa, JIT and tick skip: the
-release `athrill3` has no Hakoniwa link.
+Check the Recipe revision for the source pins and the PX4 archive it selects. The viewer setup builds its own
+`athrill3` with Hakoniwa, JIT and tick skip in the workspace.
 
 | | Needed |
 | --- | --- |
@@ -85,7 +82,7 @@ python3 tools/recipe/athrill_pixhawk.py prepare px4-gazebo
 
 - `configure` builds the Business Pack Foundation (the Hakoniwa core) and clones the parts next to
   `hakoniwa-business-pack`.
-- `fetch` downloads this repository's PX4 ELF (v0.5.0 release) and checks its SHA-256.
+- `fetch` downloads the PX4 ELF selected by the Recipe revision and checks its SHA-256.
 - `build` makes the pixi environment with gz-sim, then builds `athrill3` and the Gazebo sensor device.
 - `prepare` boots PX4 once to store the x500's parameters (a minute or two).
 

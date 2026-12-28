@@ -6,10 +6,10 @@ the chip. The measurements behind the figures here are in [ardupilot.md](ardupil
 
 ## Our stance
 
-Athrill STM32 aims at running **unmodified firmware fast and exactly the same on every run**:
+Athrill STM32 aims at running **unmodified firmware fast and repeatably with fixed inputs**:
 - PX4, ArduPilot and Zephyr boot with their own drivers;
 - the drivers detect the emulated chips;
-- the firmware flies an aircraft in a physics simulator, faster than real time.
+- the firmware flies an aircraft in a physics simulator.
 
 That is our acceptance level. Each device model reproduces what the firmware needs to reach it, and no more:
 - the registers, their bits and their reset values, taken from the vendor's reference manual;
@@ -25,17 +25,17 @@ a bus transfer takes on the wire, or electrical behaviour.
 
 ## How it is made fast
 
-Each of these is a design choice, not a trick for one firmware. None of them changes a result: the runs of the README
-give bit-identical output with each of them on or off.
+The [November 2026 measurements](../README.md#faster-a-block-jit-and-tick-skip) compare the interpreter,
+JIT and JIT with tick skip. The checked outputs matched for those workloads.
 
 | Choice | What it means | Measured effect |
 | --- | --- | --- |
-| **One clock** | The whole board has one integer clock, and one instruction is one clock. There is no time framework to keep in step, and every model sees the same exact time. | Zephyr's `philosophers`, mostly asleep, with both emulators' console UART sending at once: the same 32 M instructions per 300 virtual s; Athrill runs at an RTF of about 430, Renode at about 10, with 69% of its CPU thread in its time framework, handing time between threads quantum by quantum. |
-| **State computed when read** | A timer's counter, a cycle counter, a FIFO level or a UART's shift register is computed from the clock when the firmware reads it. Between accesses, nothing runs. | Not measured on its own. |
+| **One clock** | Each machine counts CPU clocks. Shared time can limit its progress. Real-time pacing and live input use the host clock. Repeatable runs need fixed virtual input times. | Zephyr's `philosophers`, mostly asleep, with both emulators' console UART sending at once: the same 32 M instructions per 300 virtual s; Athrill runs at an RTF of about 430, Renode at about 10, with 69% of its CPU thread in its time framework, handing time between threads quantum by quantum. |
+| **State computed when read** | A timer's counter, a cycle counter, a FIFO level or a UART's shift register is computed from the clock when the firmware reads it. Devices can schedule events between accesses. | Not measured on its own. |
 | **Time skip** | When the core waits for an interrupt (`WFI`, a branch to itself, or a named idle function), the clock jumps to the next device event. | ArduCopter's idle thread is a branch to itself; with the skip it executes 46.2 M of 216 M clocks per virtual second. Renode applies the same rule to a Thumb `b .`. |
-| **Tick skip** | A model declares that its tick does nothing before its next event, and is not ticked until then. | 11% on the PX4 bench, 17% on ArduCopter, over the JIT alone. |
-| **C only, in one thread** | The CPU and every device model are C, in one process and on one thread. A device access is one function call: no locks, no language boundary, no garbage collector. | On the same board and firmware, Athrill spends 0.11–0.18 s of host time per virtual second in its devices, Renode 0.74 s, while Athrill makes 1.3 times as many register accesses ([ardupilot.md](ardupilot.md)). |
-| **A block JIT** | Each basic block is translated once into host code and chained. The block budget ends at the next device event, so the JIT stops exactly where the interpreter would. | About 1.6 times the interpreter on PX4 and ArduCopter. |
+| **Tick skip** | A model can report that it needs no tick before its next event. | On 2026-11-10, the gain over JIT alone was 11% on the PX4 bench and 17% on ArduCopter. |
+| **One thread per machine** | A single machine uses one emulation thread. In a multi-instance process each machine has its own thread. | On the same board and firmware, Athrill spends 0.11–0.18 s of host time per virtual second in its devices, Renode 0.74 s, while Athrill makes 1.3 times as many register accesses ([ardupilot.md](ardupilot.md)). |
+| **A block JIT** | The optional JIT translates eligible hot blocks and chains them. The block budget ends at the next device event or run limit. | About 1.6 times the interpreter on PX4 and ArduCopter on 2026-11-10. |
 
 ## Four models, in detail
 
@@ -85,7 +85,7 @@ The architecture lets a model become more faithful **without slowing down the re
 - **A model is one Devicetree node.** The board is built from its Devicetree. A model is chosen by its node's
   `compatible`, and reads and writes its registers through the bindings, so a more faithful model replaces one node.
   The CPU and the other models do not change.
-- **A model computes its state from the clock when it is read.** Athrill has one clock, exact to the instruction. A
+- **A model computes its state from the clock when it is read.** Each machine has one clock, exact to the instruction. A
   timer's counter, a FIFO level or a busy flag is a function of that clock. Making the time behaviour more faithful
   means changing that function, not adding work at every step.
 - **A model reports its next event.** The CPU runs, in the interpreter or in the JIT, until the next event that some

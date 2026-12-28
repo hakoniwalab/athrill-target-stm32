@@ -7,16 +7,15 @@ Athrill's first versions; its parameters were published in 2018 in the
 skip is nicknamed "King Crimson", after the ability in *JoJo's Bizarre
 Adventure* that erases time while everything lands where it would have.
 
-It also records what the design buys: speed, exact results, and the same
-results on every host. [docs/ardupilot.md](ardupilot.md) measures it against
+It gives examples of speed and repeatability with fixed inputs. [docs/ardupilot.md](ardupilot.md) measures it against
 Renode.
 
 ## The model
 
-The whole emulated board has **one clock: an integer count of CPU clocks**.
+Each machine counts CPU clocks in an integer.
 - Each executed instruction advances it by 1.
-- Nothing in the emulator reads the host's wall clock. Optional real-time
-  pacing is the one exception, and it only sleeps; it never changes a result.
+- Shared time limits how far a machine can advance in a [multi-instance run](two-machines.md).
+- Real-time pacing and live inputs involve the host clock. For repeatable runs, give inputs at fixed virtual times.
 - At 216 MHz, 216,000,000 clocks are one virtual second.
 
 **Devices own their timing.** A device does not run on a thread or a timer
@@ -31,7 +30,7 @@ date, and two calls work on it:
   - `DWT_CYCCNT` is the clocks since it was enabled;
   - a UART knows from the frame time whether a byte has left the shift
     register.
-- **Tick.** At every step of the main loop, the device brings itself up to
+- **Tick.** Devices can schedule events between register accesses. A tick brings the device up to
   the clock and reports how many clocks remain until its **next event**:
   an interrupt it will raise, a byte that will arrive, a sensor sample. The
   emulator keeps the minimum over all devices, `min_intr_interval`.
@@ -42,41 +41,33 @@ granted the emulator to run.
 
 ## The main loop
 
-```
+Each machine runs this loop. Shared time and the run limit also bound each step.
+
+```text
 loop:
-    tick all devices                    -> min_intr_interval
+    tick devices due for an update       -> min_intr_interval
     if the CPU runs:
-        execute instructions, one clock each, up to min_intr_interval;
+        execute a batch up to the next event or limit
         stop early at a device access or when the CPU halts
-    if the CPU is halted and the clock skip is on:
-        clock += min_intr_interval      # the clock skip
+    if halted and clock skip is on and an event is known:
+        advance to the next event or limit
     else:
-        clock += 1
+        advance one clock
+    pace against the host clock if real time is enabled
 ```
 
 **Batching.** While the CPU runs, it executes up to 1,024 instructions
 between device ticks, never past `min_intr_interval`. It stops early when
 it touches a device register, because an access can move a device's next
-event: the device then ticks again and reports anew. Between the touches,
-no device can change anything, so the result is the same as ticking every
-device at every clock.
+event. The device then ticks again and reports anew. With tick skip enabled, models can omit
+updates until their next event.
 
-**The clock skip.** The CPU halts at `WFI` or `WFE`. Until the next device
-event, nothing can happen:
-- the CPU is halted;
-- no device has an event before then;
-- no input arrives before then, because input is a device event too.
+**The clock skip.** When the CPU halts at `WFI` or `WFE`, the clock can jump to the next device event.
+No instruction runs during the skipped interval. A scheduled input can itself be the next event.
 
-So the clock jumps straight to that event. No instruction is executed and no
-device is ticked in between.
-
-**The skip is exact.** The firmware observes the same register values and the
-same interrupts at the same clocks as if every idle clock had been executed.
-Because time is a pure function of the instruction stream and the device
-events, a run is **deterministic**: the same ELF, configuration and input
-files give the same instructions, clocks and output on every run and on
-every host. [docs/verification.md](verification.md) checks this bit for bit
-on a whole PX4 flight.
+**Repeatability.** The aim is to preserve register values and interrupt times across skipped clocks.
+[Verification](verification.md#repeating-a-run-and-comparing-it) compares PX4 flights with fixed NSH inputs.
+Live TCP input can arrive at different virtual times on each run.
 
 ## Idle loops without WFI
 
@@ -116,7 +107,7 @@ below confirms this: the output with and without it is identical.
   requests.
 - Interval: virtual time 20 s to 80 s, which is 12.96 billion clocks.
 - Host: Apple M2 Pro.
-- Measured 2026-11-05, with the board built by C code; the figures of the current build are in
+- Measured 2026-11-05, with the board built by C code. See the December comparison in
   [ardupilot.md](ardupilot.md#speed).
 
 | Athrill configuration | Instructions executed | Real-time factor | MAVLink output |

@@ -9,10 +9,9 @@ This page runs the suite on Athrill instead of a board: the stock `px4_fmu-v5_de
 Pixhawk 4. px4bench connects over TCP (`tcp:127.0.0.1:5760`), where it would use the board's USB port. Nothing in
 px4bench is changed.
 
-The commands of this page were run as written on macOS (Apple silicon) and on WSL2 (Ubuntu 24.04), 2026-12-11
-([Measured](#measured)).
+The [results](#measured) are from macOS (Apple silicon) and WSL2 (Ubuntu 24.04) on 2026-12-11.
 
-For the execution-boundary comparison with conventional SITL, classes of target-specific defects, and proposed
+For the execution-boundary comparison with conventional SITL, classes of target-specific defects, and
 before/after trials of upstream PX4 fixes, see [Beyond SITL: target-firmware regression testing](px4-regression-coverage.md).
 
 Two ways to give the firmware a vehicle:
@@ -65,18 +64,18 @@ athrill-target-stm32/examples/px4bench/fetch.sh
 px4bench-venv/bin/python -m pip install -q 'pymavlink>=2.4.42'
 ```
 
-This repository stays on `main`: `examples/px4bench` came after the release. The binaries are the release's.
+Use the example scripts from this checkout and the binaries selected by `versions.txt`.
 `fetch.sh` takes only `Tools/bench_test` of PX4-Autopilot, at the commit of [versions.txt](../versions.txt)
 (`px4bench`), into `px4bench/`.
 
 ## A faster serial link
 
-PX4 talks MAVLink on TELEM1 (USART2). Athrill sends its bytes at the baud rate PX4 sets, as the board does, and the
-examples keep PX4's default of 57600 bit/s: about 5.7 KB/s. A flight log of a few MB then takes longer than
-px4bench's 300 s for a download. On a real board px4bench uses USB, which has no baud rate. Set TELEM1 to 921600
-bit/s and let MAVLink use it (`MAV_0_RATE` 0 is the baud rate / 20), once per example: the parameters stay in the
-example's emulated F-RAM (`fram.bin`). The steps are in each section below; measured on the Hakoniwa example, a log
-download went from 5.6 KB/s to 60 KB/s.
+PX4 talks MAVLink on TELEM1 (USART2). At 57600 bit/s a large log can take longer than px4bench's 300 s
+download limit. The SIH launcher sets TELEM1 to 921600 bit/s and `MAV_0_RATE` to 0, saves both in `fram.bin`
+and checks them. Use `--baud` with [`run.py`](../examples/px4-sih/run.py) to choose another rate.
+
+For Hakoniwa, set these parameters once as shown below. In the Hakoniwa test the log download went from
+5.6 KB/s to 60 KB/s.
 
 ## 1. With SIH
 
@@ -88,15 +87,8 @@ cd "$HOME/athrill-hakoniwa"
 athrill-target-stm32/examples/px4-sih/run.sh px4_fmu-v5_default.elf "$ATHRILL3"
 ```
 
-In a second terminal, once it prints `PX4 on Athrill`, set the fast link (once) and reboot PX4 on it:
-
-```bash
-cd "$HOME/athrill-hakoniwa"
-px4bench-venv/bin/python athrill-target-stm32/examples/px4bench/nsh.py 'param set SER_TEL1_BAUD 921600' 'param set MAV_0_RATE 0' 'param save'
-px4bench-venv/bin/python athrill-target-stm32/examples/px4bench/nsh.py 'reboot'
-```
-
-Then px4bench's default suite. `--any-firmware` tests the firmware on the board as it is (px4bench would otherwise
+Once the launcher prints `PX4 on Athrill`, run the default suite in a second terminal.
+`--any-firmware` tests the firmware on the board as it is (px4bench would otherwise
 offer to flash one), and `--allow-arming` lets the last test arm the simulated vehicle:
 
 ```bash
@@ -199,7 +191,7 @@ Stop PX4 with Ctrl+C in the first terminal.
 ## Measured
 
 Apple M2 Pro, release v1.0.0 (`athrill3` and `px4_fmu-v5_default.elf`, PX4 v1.17.0), px4bench `d587638`, the fast
-link, the commands of this page as written (2026-12-11):
+link, 2026-12-11. The current SIH launcher handles the parameter setup.
 
 | px4bench test | SIH | Hakoniwa in process |
 | --- | --- | --- |
@@ -248,16 +240,13 @@ PX4's messages at start, explained:
 
 ## What it shows, and what it does not
 
-- The suite runs on the stock firmware with no board, and repeats: the same tests a board on a bench would run,
-  on every commit, in CI or on a laptop. It does not all pass: `param_stress` fails one check, because this
-  px4bench expects PX4 main's `param show` format and the release is PX4 v1.17.0 (a board with v1.17.0 would fail
-  it the same way). Everything else that runs passes.
-- With the Hakoniwa Drone, the flight goes through the firmware's sensor drivers, the SPI and DMA of the board and
-  the PWM outputs; SIH skips the drivers. The firmware's stack use is the board's: `top` shows it (for example the
-  navigator's stack after the flight, in the flight's report directory).
-- Not covered: USB (`usb_replug`), a second link (`link_forwarding`), and the hardware itself (soldering, parts,
-  the SD card's speed). Athrill's devices are models: px4bench's timing thresholds (for example `storage_stress`
-  throughput) would measure the model, not a card.
+- The 2026-12-11 runs used the stock PX4 v1.17.0 ELF. The `param_stress` failure comes from the
+  `param show` format. `storage_stress` skips because the firmware lacks both storage commands.
+  The SIH mission uses the upstream script. The Hakoniwa mission uses `flight_mission_physics.py`.
+- With Hakoniwa Drone the flight exercises the sensor drivers, SPI, DMA and PWM outputs. The flight report
+  includes the navigator's stack use from `top`.
+- The setup covers one link. USB replug and link forwarding need other connections. Storage timing would
+  measure the emulated card.
 - Under a long run of mission uploads (`mission_stress` with many iterations), PX4 v1.17 sometimes prints
   `dataman_client: timeout after 5000 ms!` and rejects the mission being checked. PX4 SITL does the same, so it is
   PX4's behaviour, not Athrill's; px4bench's default 10 iterations still pass.

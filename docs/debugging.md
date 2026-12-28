@@ -1,11 +1,12 @@
 # Debugging firmware with GDB or LLDB
 
-Athrill STM32 runs a GDB remote server when it is started with `-g<port>`.
+On macOS and Linux, start a single machine with `-g<port>` in a build with
+GDB RSP enabled. Native Windows builds lack the remote server.
 GDB (`arm-none-eabi-gdb` or `gdb-multiarch`) and LLDB connect to it. You can
 then set breakpoints, step, read the backtrace, and read and write registers
 and memory of PX4, ArduPilot or any other firmware on the emulated board.
-The server is in the Athrill core (toppers/athrill 3.1.0 or later). It is
-built in by default when the core has it and the host has POSIX sockets
+The server is in the Athrill core. It is built in by default on these hosts
+when the core provides the RSP API
 (`-DATHRILL_ENABLE_GDB_RSP=OFF` leaves it out).
 
 Without `-g`, Athrill runs as before: the same fast execution path, the
@@ -13,16 +14,16 @@ same instruction counts and results.
 
 ## Start Athrill with the server
 
-Add `-g<port>` to the usual command. Athrill listens on `127.0.0.1:<port>` and
-stops before the first instruction until a debugger connects:
+Add `-g<port>` to the usual command. This example uses the [SIH setup](sih.md#run-and-fly).
+Athrill listens on `127.0.0.1:<port>` and stops before the first instruction until a debugger connects:
 
 ```bash
-athrill3 -c1 -g1234 -m memory.txt -d device_config.txt -t -1 px4_fmu-v5_default.elf
+athrill3 -c1 -g1234 -m memory.txt -d device_config.run -t -1 px4_fmu-v5_default.elf
 ```
 
 ## GDB
 
-Use an Arm GDB with the same ELF. The GNU Arm toolchain's `arm-none-eabi-gdb`
+Use an Arm GDB with the same firmware ELF. The GNU Arm toolchain's `arm-none-eabi-gdb`
 runs on macOS; on Linux, `gdb-multiarch` works too:
 
 ```text

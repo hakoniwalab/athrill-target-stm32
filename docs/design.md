@@ -1,8 +1,7 @@
 # Design: Athrill STM32 target for a lightweight PX4 PIL
 
 This document records the design decisions for the Athrill STM32 target,
-made at stage 0. Where the implementation went another way or is not done
-yet, a "Now" note says so (as of 2026-11-04).
+made at stage 0. The "Now" notes describe the implementation.
 
 ## 1. Goal
 
@@ -24,13 +23,13 @@ needs to run and to be checked, not the whole chip:
 
 | # | Decision | Reason |
 |---|---|---|
-| 1 | The first board is Pixhawk 4 (PX4 board `px4_fmu-v5`, STM32F765, Cortex-M7) | PX4 and ArduPilot both support it; its clock tree and DMA are simpler than the STM32H7's. Pixhawk 6X (`px4_fmu-v6x`, STM32H753, also Cortex-M7) follows with the same CPU and different peripherals |
+| 1 | The first board is Pixhawk 4 (PX4 board `px4_fmu-v5`, STM32F765, Cortex-M7) | PX4 and ArduPilot both support it; its clock tree and DMA are simpler than the STM32H7's. Pixhawk 6C and 6X use the same CPU with different peripherals |
 | 2 | PX4 first; ArduPilot (ChibiOS) after PX4 flies | One firmware at a time; PX4 on NuttX is what the RISC-V target already runs |
 | 3 | Sensors: emulate the real sensor chips on SPI and I2C where practical, so that PX4's own drivers run unchanged; fall back to a virtual device where a chip is costly to model | The real chips keep the firmware as built and check the driver path too. The virtual device keeps the PIL lightweight where needed |
 | 4 | Motor outputs are taken from the timer peripherals' PWM outputs (pulse width from the compare registers), not from an extra communication channel | The output is what the board would drive to the ESCs; no added channel changes what is observed |
 | 5 | Hakoniwa link: the same as the RISC-V target's PX4 PIL. Sensor samples come from the PDU channels `hil_sensor` and `hil_gps` (`hako_mavlink_msgs/HakoHilSensor`, `HakoHilGps`), the motor outputs go to `hil_actuator` (`HakoHilActuatorControls`), and both sides move on when the other side's data arrives | One link for both targets; the order is fixed by the data, not by wall-clock time |
 | 6 | The ground station connects over a UART (TELEM) as a TCP client, as in the RISC-V target; USB comes later, if at all | A UART is a small model; USB OTG is large |
-| 7 | Athrill's execution engine follows the RISC-V target: decode cache, batched execution, straight-line blocks, and the rule that any speed-up gives byte-identical output to one-instruction-at-a-time execution | Speed without changing behaviour; the rule makes each step checkable. Now: a design requirement. The fast executors and the host FPU are checked against the pseudo-code (a whole PX4 flight is identical in fast and strict mode); batched execution is not yet compared with one-instruction-at-a-time execution ([performance](performance.md)) |
+| 7 | The original goal was byte-identical execution with a decode cache, batching and straight-line blocks | Current checks compare fast and strict modes, JIT and interpreter, and selected firmware outputs. The one-instruction comparison is still open ([performance](performance.md)) |
 | 8 | No code from other emulators (QEMU, Renode and others). They may be used as references for behaviour and for comparing traces only | Athrill's own implementation and licence |
 | 9 | ArduPilot is GPL: Athrill runs ArduPilot binaries, and no ArduPilot code or header enters this repository | Keeps this repository MIT |
 | 10 | The Thumb-2 decoder tables are generated from Arm's machine-readable AARCHMRS data (T32), restricted to the Armv7-M instructions, with the M-profile differences added by hand; every 16-bit encoding and sampled 32-bit encodings are cross-checked against GNU objdump and llvm-objdump (see [survey](survey.md), 6). The package's licence notice is read before use | Arm's own data under a BSD licence, as `riscv-opcodes` is for the RISC-V target; two independent disassemblers as oracles |
@@ -67,12 +66,9 @@ hardware does. In the order the firmware meets them:
 | ADC | board power and version sensing, if PX4 requires it to boot |
 | Watchdog | as far as PX4 enables it |
 
-Later or never: USB OTG, SDMMC (logging), CAN, DShot.
-
-*Now: SDMMC with a microSD card (PX4's logs, data manager, parameter
-backup) and the FM25V02A F-RAM on SPI (parameters) are modelled, the RCC,
-PWR and FLASH interface by their ready bits; USB OTG, CAN, DShot, the ADC
-and the watchdog are not.*
+*Now: the boards include SDMMC with a microSD card, FM25V02A F-RAM, ADC and watchdog support.
+USB OTG has startup register behaviour only. [DShot variants](dshot.md) model ESCs and telemetry.
+The Pixhawk 4 and 6X CAN overlays replace the base register blocks with bxCAN and FDCAN models respectively.*
 
 ### 3.3 Sensors
 
@@ -82,9 +78,9 @@ data-ready, data registers or FIFO). The samples come from `hil_sensor` and
 `hil_gps` (5). The GPS receiver on its UART follows the same rule: emulate it
 where practical, otherwise a virtual device.
 
-*Now: the ICM-20689 (SPI1, FIFO by DMA, 8 kHz data-ready), MS5611 (SPI4,
-with its ADC noise), IST8310 (I2C3) and a u-blox M8 (USART1, UBX) are
-emulated; no virtual device was needed.*
+*Now: Pixhawk 4 models the ICM-20689 (SPI1, FIFO by DMA, 8 kHz data-ready),
+the BMI055 accelerometer and gyroscope, MS5611 (SPI4), IST8310 (I2C3)
+and u-blox M8 (USART1, UBX). These chips use a board value source.*
 
 ### 3.4 Motor outputs
 
@@ -104,8 +100,7 @@ TIM12, parameters only), whose pulses go to `hil_actuator`
 | 0 | Survey | Existing STM32 emulation (Renode and others) and Arm's instruction set documentation and its terms are checked; what may be used is written down here | done ([survey](survey.md)) |
 | 1 | CPU and the peripherals to boot | PX4 `px4_fmu-v5_default`, as built, boots to the NSH prompt | done; it also flies PX4's SIH ([sih](sih.md), [verification](verification.md)) |
 | 2 | Sensors, PWM outputs and the Hakoniwa link | Hakoniwa's x500 takes off and hovers with PX4 | done ([hakoniwa](hakoniwa.md)) |
-| 3 | ArduPilot | ArduPilot's Pixhawk 4 firmware boots on ChibiOS, then flies the same x500 | planned |
-| 4 | Pixhawk 6X | `px4_fmu-v6x` boots and flies | planned |
+| 3 | ArduPilot | ArduCopter boots on ChibiOS and flies the x500 | done on Pixhawk 4 and 6C ([ArduPilot](hakoniwa.md#ardupilot)) |
+| 4 | Pixhawk 6X | `px4_fmu-v6x` boots and flies | [CAN example](../examples/px4-raspberry-pi-can) runs PX4 with Raspberry Pi OS. Track 6X flight separately. |
 
-Each stage keeps the rule of 2-7: every speed-up is checked against
-one-instruction-at-a-time execution.
+PX4 flies on Pixhawk 6C in [Hakoniwa](hakoniwa.md). See [testing](testing.md) for the current execution checks.

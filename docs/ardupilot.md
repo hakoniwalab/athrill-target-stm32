@@ -123,7 +123,7 @@ firmware contains no `WFI` or `WFE`.
 
 | | |
 | --- | --- |
-| Firmware | ArduCopter V4.7.2, `Pixhawk4`, from [firmware.ardupilot.org](https://firmware.ardupilot.org/Copter/stable/Pixhawk4/) (`arducopter.elf`, git `fb773567`) |
+| Firmware | ArduCopter V4.7.2, `Pixhawk4`, from [firmware.ardupilot.org](https://firmware.ardupilot.org/Copter/stable-4.7.2/Pixhawk4/) (`arducopter.elf`, git `fb773567`) |
 | SHA-256 | `cfa1b3f04f326ab91760c53b93503b669d4d62e2d43dd1ffc4d09cb15198eb2c` |
 | Changes | none |
 
@@ -346,8 +346,7 @@ curl -LO https://firmware.ardupilot.org/Copter/stable-4.7.2/Pixhawk4/arducopter.
 shasum -a 256 arducopter.elf
 ```
 
-The hash must be the one in [The firmware](#the-firmware). The `stable` directory moves with each release: since
-2026-11-14 it holds a later version.
+Check the hash against [The firmware](#the-firmware). Use the versioned path above for this comparison.
 
 The helper scripts need python3 with pymavlink:
 
@@ -359,9 +358,9 @@ python3 -m pip install pymavlink
 
 The [Results](#results) come from one script that runs the four measurements in turn, three rounds, one emulator at
 a time. It needs:
-- `build-fast/athrill3` and the in-process sensor device `libhako_sensor_device_inproc.dylib`, built at the commits of
-  [versions.txt](../versions.txt) ([Build from source](build-manual.md), and [In process](hakoniwa.md#in-process)
-  for the sensor device);
+- `build-fast/athrill3` and the in-process sensor device `libhako_sensor_device_inproc.dylib`. To reproduce
+  the December measurements, use the revisions in [Test machine](#test-machine). For a current build, use
+  [versions.txt](../versions.txt). See [Build from source](build-manual.md) and [In process](hakoniwa.md#in-process).
 - the Hakoniwa Drone v5.2.0 release, unpacked, as `HAKO_DRONE_ROOT` ([docs/hakoniwa.md](hakoniwa.md));
 - Renode and an ArduPilot checkout set up as in [Renode](#renode) and [Renode with physics](#renode-with-physics).
 
@@ -532,16 +531,12 @@ All figures on this page were measured on one Mac:
 | --- | --- | --- |
 | Machine | Apple M2 Pro, on AC power | Apple M2 Pro |
 | OS | macOS 27.2.1 | macOS 27.2 |
-| Athrill STM32 | `build-fast/athrill3`, Release, at [versions.txt](../versions.txt): athrill-target-stm32 `98f0522`, athrill `9dfe1df`, athrill-arm-common `fbfc3c9`, athrill-device `a344258`, sljit `23d64b7` | `athrill3` and `build-fast/athrill3`, Release, with athrill `a63d4cd`, athrill-arm-common `60d8098`, athrill-device `ab4de28` |
+| Athrill STM32 | `build-fast/athrill3`, Release, athrill-target-stm32 `98f0522`, athrill `9dfe1df`, athrill-arm-common `fbfc3c9`, athrill-device `a344258`, sljit `23d64b7` | `athrill3` and `build-fast/athrill3`, Release, with athrill `a63d4cd`, athrill-arm-common `60d8098`, athrill-device `ab4de28` |
 | Hakoniwa Drone | v5.2.0 release (macOS), in process | not used |
 | Renode | ArduPilot's `pr-arudpilot-am32-perf` (`fbea4f40`), `perf_patches` applied, built for arm64 on .NET 10 (`net10.0`), Release | the same |
 | ArduPilot (for Renode's `Tools/renode` and `renode-physics`) | `f6f7ff2` (2026-12-01), with the `output_offset` change of [Renode with physics](#renode-with-physics) | `921002b`; `bc544bf` for the trace |
 | Runs | three interleaved rounds, one emulator at a time | one emulator at a time, nothing else heavy on the host |
 
-## What comes next
+## Flights in Hakoniwa
 
-This comparison is an overture. Next:
-- **Hakoniwa for ArduPilot: done on main** (for v0.3.0). The same ELF flies
-  the Hakoniwa Drone x500 ([hakoniwa.md](hakoniwa.md#ardupilot),
-  `examples/ardupilot-hakoniwa`). Release v0.2.0 has PX4 flying in Hakoniwa
-  and the `athrill3` of this comparison.
+ArduCopter flies the x500 in Hakoniwa on Pixhawk 4 and 6C. See [flight setup](hakoniwa.md#ardupilot).

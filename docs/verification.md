@@ -1,10 +1,8 @@
 # Verification of PX4 SIH on the emulated Pixhawk 4
 
-The evidence behind the README's claims, made by
-[examples/px4-sih/verify/verify.sh](../examples/px4-sih/verify/verify.sh)
-(one command, about 2 minutes) from the stock `px4_fmu-v5_default` ELF of
-PX4 v1.17.0, the current stable release (and of PX4 `main` at `216039a`,
-where marked). The charts come from the flight log (ULog) of its MAVLink
+[verify.sh](../examples/px4-sih/verify/verify.sh) checks the stock `px4_fmu-v5_default` ELF.
+The checks here used PX4 v1.17.0 and, where marked, PX4 `main` at `216039a`.
+The charts come from the flight log (ULog) of its MAVLink
 scenario, read from the emulated microSD card, with
 [plot_ulog.py](../examples/px4-sih/verify/plot_ulog.py); the checks and their
 thresholds are in [analyze_ulog.py](../examples/px4-sih/verify/analyze_ulog.py)
@@ -13,10 +11,9 @@ thresholds are in [analyze_ulog.py](../examples/px4-sih/verify/analyze_ulog.py)
 ## What verify.sh does
 
 Start with [PX4 on Pixhawk 4](../README.md#px4-on-pixhawk-4) in the README.
-Run the commands here from the same directory and shell. The README's
-commands set `$ATHRILL3`, the path of the unpacked `athrill3`, with
-`tools/versions.sh`. In a new shell, set it again from that directory and
-check that it points to the file:
+Run the commands here from the same directory and shell. The README's commands set
+`$ATHRILL3` with `tools/versions.sh`. In a new shell, source it again from that directory.
+For a local build, set `ATHRILL3` to the installed executable before checking the path:
 
 ```sh
 . athrill-target-stm32/tools/versions.sh
@@ -41,10 +38,9 @@ python3 -m venv .venv
 python -m pip install numpy pyulog pymavlink matplotlib
 ```
 
-On native Windows (Git Bash, with Python from python.org), create and
-activate the venv as follows. No mtools or WSL is needed: the script falls
-back to the repository's Python FAT32 reader when the native tools are
-not available.
+On native Windows, use the Windows x64 emulator archive if available or [build with Zig](build-windows.md).
+In Git Bash with Python for Windows, create and activate the venv as follows.
+The script uses the Python FAT32 reader when native tools are unavailable.
 
 ```sh
 py -3 -m venv .venv
@@ -84,7 +80,7 @@ It prints the ELF's SHA-256 (the results belong to that firmware), then:
    draws the charts of this page from it. If no MAVLink HEARTBEAT arrives
    within 180 s after connecting, the scenario exits with status 1 and
    reports the missing HEARTBEAT rather than a vehicle-time timeout.
-5. **D. The published run.** With the release ELF, the script checks A's
+5. **D. The published run.** When the ELF matches the reference SHA-256, the script checks A's
    outputs and instruction count against the values below.
 
 The script ends with `ALL PASS` (exit status 0), `SOME CHECKS FAILED` (1),
@@ -112,7 +108,7 @@ to its executable path.
 
 From the directory of the README's
 [PX4 on Pixhawk 4](../README.md#px4-on-pixhawk-4) (under "Try it in two
-minutes"), run the first boot and step A. It needs only Python 3, no
+minutes"), run the first boot and step A to compare fast and strict execution. It needs only Python 3, no
 packages, and no TCP port. `$ATHRILL3` is set as in
 [What verify.sh does](#what-verifysh-does). Allow about a minute or two,
 depending on the host.
@@ -128,7 +124,7 @@ runs use copies of the same F-RAM and SD images and run in parallel for
 16 billion virtual clocks (74 s). Two use the default fast mode and one
 uses strict mode (Arm pseudo-code only; the host FPU, the JIT and tick
 skip off). To enable the JIT and tick skip in the fast runs, append the two
-[device configuration lines](build-manual.md) directly to
+[device configuration lines](build-manual.md#jit-and-tick-skip) directly to
 `athrill-target-stm32/examples/px4-sih/device_config.txt`.
 
 The script prints the comparison as it goes. With `--step-a` it ends like
@@ -252,25 +248,35 @@ with FPU, interrupts, timers, clocks), the F-RAM on SPI2, the microSD card on
 SDMMC1 with DMA, the MAVLink UART (USART2) with DMA and the console UART
 (UART7), as described by the board's Devicetree (athrill-device
 `boards/pixhawk4`). With an external physics engine instead of SIH
-([hakoniwa.md](hakoniwa.md)), the Devicetree adds the IMU (ICM-20689), the
+([hakoniwa.md](hakoniwa.md)), the board supplies both IMUs (ICM-20689 and BMI055), the
 barometer (MS5611), the magnetometer (IST8310) and the GPS (u-blox M8), and
 PX4's own drivers read them.
 
-## Comparing board paths
+## Console tests and final state
 
-For a shorter equivalence regression between the legacy board path and the
-Devicetree path, run:
+Build with `-DATHRILL_ENABLE_MULTI_INSTANCE=ON` ([Build from source](build-manual.md)).
+A test file starts the firmware, sends console input at virtual times and checks the replies:
 
 ```sh
-examples/px4-sih/verify/compare-path-counts.sh px4_fmu-v5_default.elf pixhawk4.dtb [athrill3]
+athrill3 --test FILE --record run.txt --junit run.xml
 ```
 
-It boots the SIH airframe once and runs both paths from cloned images for 1.5
-G clocks. Their instruction counts, normalized consoles, F-RAM and SD images
-must match. The window includes the GPIO-read/WFI sequence that previously
-made the DT path report extra CPU steps.
+Replace `FILE` with your test file. To run [console.test](../test/console/console.test) from the target root:
 
-### The checks of a flight log
+```sh
+STM32_DEVICE_CONFIG="$PWD/build-multi/test-hello-config.txt" \
+  ./build-multi/athrill3 --test test/console/console.test --record run.txt --junit run.xml
+```
+
+On macOS and Linux, named tests can share one boot. Use `--jobs N` to limit concurrent copies.
+[Copies](../test/console/copies.test) shows two tests starting at the same prompt.
+The [core guide](https://github.com/toppers/athrill/blob/master/docs/test-files.md) explains the format.
+
+For a final register and memory comparison, see [state hashes](configuration.md#tracing-and-sampling).
+For a repeatable comparison of fast and strict PX4 execution, run [step A](#repeating-a-run-and-comparing-it)
+from the workspace.
+
+## The checks of a flight log
 
 The thresholds are for this SIH quadcopter, chosen to catch a broken
 flight, not PX4 requirements. "Flying" is from takeoff to touchdown as
@@ -289,7 +295,7 @@ flight, not PX4 requirements. "Flying" is from takeoff to touchdown as
 | altitude hold | `vehicle_local_position` | from reaching 2.5 m (within 5 cm) to the descent: mean within 5 cm of 2.5 m, every sample within 15 cm |
 | position hold | `vehicle_local_position` | A: horizontal drift while hovering below 0.6 m; C: within 0.6 m of the target over the last 5 s |
 
-### What it does not show
+## What it does not show
 
 - **PX4's sensor drivers.** SIH gives PX4 its sensor data directly; the
   emulated chips are not in this data path (README, "Beyond SIH").
@@ -303,7 +309,7 @@ Arm, take off to the default 2.5 m, "go to" a point 5 m north (`MAV_CMD_DO_REPOS
 what QGroundControl sends for "Go to location"), hover, land, disarm: all over
 MAVLink on TCP, as QGroundControl does ([fly_scenario.py](../examples/px4-sih/verify/fly_scenario.py)).
 SIH logs its own ground truth next to the EKF2 estimate. The charts are of
-**PX4 v1.17.0**, the current stable release.
+**PX4 v1.17.0**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="verification/altitude-dark.png">

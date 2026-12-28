@@ -24,7 +24,7 @@ python3 examples/ardupilot-bench/check-mavlink.py \
 The clock limit above is 20 virtual seconds at 216 MHz. Athrill then ends
 with `EXIT for timeout` (exit status 1) and reports the run on stderr: with
 the ArduCopter ELF of [docs/ardupilot.md](../../docs/ardupilot.md) it is
-`steps=722036516` and `FINAL pc=0x08138a48`, the same on every run, and
+`steps=1081416779` and `FINAL pc=0x08138a48`, the same on every run, and
 `check-mavlink.py` reports 23 HEARTBEAT messages. Every run starts
 from the seed: `run.sh` copies `fram-brd-io-disabled.bin` to the ignored,
 writable `fram.bin`. `mavlink.raw` contains only

@@ -13,7 +13,7 @@ The start-up is the code reachable from the reset entry `__start` through
 direct branches and calls; calls through pointers are not followed, so it is
 a lower bound of what runs.
 
-With PX4 built in `../PX4` (as in the README) and this target built in
+With PX4 built in `../PX4` (see [Build from source](build-manual.md)) and this target built in
 `build` (with `BUILD_TESTING`, for `decode_dump`), and the toolchain image
 of [testing](testing.md) built (`docker build -t athrill-stm32-toolchain
 docker/`), from this checkout:

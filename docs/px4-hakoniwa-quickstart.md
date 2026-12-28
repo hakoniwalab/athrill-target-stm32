@@ -2,16 +2,16 @@
 
 ## 1. What you get
 
-One archive contains `athrill3`, the PX4 firmware ELF for the Pixhawk 4, and the Hakoniwa Drone x500 simulator.
+The v1.1.1 bundle contains `athrill3`, the PX4 firmware ELF for the Pixhawk 4, and the Hakoniwa Drone x500 simulator.
 Athrill runs the PX4 ELF on an emulated Pixhawk 4 and simulates the x500 in the same process. The launcher
 configures the board to send MAVLink telemetry to your viewer. You can run it without the Business Pack.
 
 ## 2. Requirements
 
-- **macOS arm64 (Apple silicon).** The bundled Hakoniwa Drone v5.2.0 libraries currently require macOS 27.2
+- **macOS arm64 (Apple silicon).** The bundled Hakoniwa Drone v5.2.0 libraries require macOS 27.2
   or later.
 - **Linux x86-64.** Ubuntu 24.04, including Ubuntu 24.04 in WSL2.
-- **Windows.** A native Windows archive is not provided. Use the Linux archive in Ubuntu 24.04 on WSL2.
+- **Windows.** For this bundle, use the Linux archive in Ubuntu 24.04 on WSL2.
 - **Python 3.12 or later** and about 1 GiB of free disk space for the SD card image.
 - **Viewer.** Install [PX4 Hawkeye](https://github.com/PX4/Hawkeye/releases). You can also use
   [QGroundControl](https://docs.qgroundcontrol.com/Stable_V5.1/en/qgc-user-guide/getting_started/download_and_install.html).
