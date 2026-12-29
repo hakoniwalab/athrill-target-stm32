@@ -58,7 +58,7 @@ jobs:
         working-directory: athrill-target-stm32
         run: |
           cmake -S . -B build-${{ matrix.build_type }} -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-          cmake --build build-${{ matrix.build_type }} --parallel
+          cmake --build build-${{ matrix.build_type }} --parallel 4
       - name: ctest
         working-directory: athrill-target-stm32/build-${{ matrix.build_type }}
         run: ctest --output-on-failure
@@ -119,7 +119,7 @@ jobs:
         run: |
           cmake -S . -B build-snapshot -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_MULTI_INSTANCE=ON \
             -DATHRILL_ENABLE_JIT=ON "-DATHRILL_SLJIT_DIR=$GITHUB_WORKSPACE/sljit"
-          cmake --build build-snapshot --parallel
+          cmake --build build-snapshot --parallel 4
       - name: ctest
         working-directory: athrill-target-stm32/build-snapshot
         run: ctest --output-on-failure --no-tests=error --parallel 3 -R '^(snapshot-|state-fields)'
