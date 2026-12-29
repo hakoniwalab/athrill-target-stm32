@@ -891,7 +891,7 @@ static uint32 thumb_jit_kind(const ThumbDecodedType *e)
 	static const char *const pure[] = {
 		"ADD_", "ADC_", "SUB_", "SBC_", "RSB_", "MOV_", "MVN_", "CMP_", "CMN_", "AND_", "ORR_", "ORN_", "EOR_",
 		"BIC_", "TST_", "TEQ_", "MUL_", "MLA_", "MLS_", "UMULL", "SMULL", "UMLAL", "SMLAL", "SXT", "UXT", "REV",
-		"RBIT", "CLZ", "BFI", "BFC", "UBFX", "SBFX", "ADR_", "LSL", "LSR", "ASR", "ROR", "UDIV", "SDIV",
+		"RBIT", "CLZ", "BFI", "BFC", "UBFX", "SBFX", "ADR_", "LSL", "LSR", "ASR", "ROR",
 		"B_T", "BL_", "CBZ", "CBNZ", "NOP", NULL
 	};
 	static const char *const memory[] = {
