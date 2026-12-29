@@ -62,3 +62,64 @@ jobs:
       - name: ctest
         working-directory: athrill-target-stm32/build-${{ matrix.build_type }}
         run: ctest --output-on-failure
+
+  # Snapshots need several machines in one process, which the build above leaves out, and each is also taken with the JIT.
+  snapshot:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: athrill-target-stm32
+        uses: actions/checkout@v4
+        with:
+          path: athrill-target-stm32
+      # the commits of the other repositories, from versions.txt
+      - name: versions.txt
+        id: v
+        working-directory: athrill-target-stm32
+        run: |
+          v() { awk -v k="$1" '$1 == k { print $2 }' versions.txt; }
+          echo "athrill=$(v athrill)" >> "$GITHUB_OUTPUT"
+          echo "arm_common=$(v athrill-arm-common)" >> "$GITHUB_OUTPUT"
+          echo "device=$(v athrill-device)" >> "$GITHUB_OUTPUT"
+          echo "sljit=$(v sljit)" >> "$GITHUB_OUTPUT"
+      # the core and the shared Arm pseudo-code, at the commits of versions.txt
+      - name: "athrill after 3.1.0 (host functions, idle/spin halt, GDB server, block JIT)"
+        uses: actions/checkout@v4
+        with:
+          repository: toppers/athrill
+          ref: ${{ steps.v.outputs.athrill }}
+          path: athrill
+      - name: athrill-arm-common
+        uses: actions/checkout@v4
+        with:
+          repository: hakoniwalab/athrill-arm-common
+          ref: ${{ steps.v.outputs.arm_common }}
+          path: athrill-arm-common
+          fetch-depth: 0
+      - name: athrill-device
+        uses: actions/checkout@v4
+        with:
+          repository: hakoniwalab/athrill-device
+          ref: ${{ steps.v.outputs.device }}
+          path: athrill-device
+      - name: sljit
+        uses: actions/checkout@v4
+        with:
+          repository: zherczeg/sljit
+          ref: ${{ steps.v.outputs.sljit }}
+          path: sljit
+      - name: libyaml (athrill-device bindings loader)
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get update -qq && sudo apt-get install -y -qq libyaml-dev pkg-config; else brew install libyaml pkg-config || true; fi
+      - name: build
+        working-directory: athrill-target-stm32
+        run: |
+          cmake -S . -B build-snapshot -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_MULTI_INSTANCE=ON \
+            -DATHRILL_ENABLE_JIT=ON "-DATHRILL_SLJIT_DIR=$GITHUB_WORKSPACE/sljit"
+          cmake --build build-snapshot --parallel
+      - name: ctest
+        working-directory: athrill-target-stm32/build-snapshot
+        run: ctest --output-on-failure --no-tests=error --parallel 3 -R '^(snapshot-|state-fields)'

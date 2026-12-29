@@ -332,28 +332,26 @@ if(BUILD_TESTING)
   # USART3 through the console UART model and the firmware echoes it.
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
-    get_target_property(state_includes athrill_stm32_device INCLUDE_DIRECTORIES)
-    get_target_property(state_defines athrill_stm32_device COMPILE_DEFINITIONS)
-    get_target_property(state_config athrill_stm32_config INTERFACE_COMPILE_DEFINITIONS)
-    list(APPEND state_includes "${ATHRILL_DEVICE_DIR}/include")
-    list(APPEND state_defines ${state_config} ATHRILL_TARGET_HAS_STATE ATHRILL_TARGET_BATCH_CLOCKS=1024U)
     if(ATHRILL_ENABLE_MULTI_INSTANCE)
-      list(APPEND state_defines ATHRILL_ENABLE_MULTI_INSTANCE ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE)
-    endif()
-    list(REMOVE_DUPLICATES state_defines)
-    list(TRANSFORM state_includes PREPEND "-I")
-    list(TRANSFORM state_defines PREPEND "-D")
-    set(state_args
-      --spec "${CMAKE_CURRENT_SOURCE_DIR}/docs" ${state_includes} ${state_defines}
-      --root stm32_state.c stm32_core_state TargetCoreType,CpuRegisterType,ArmMStateType,ArmMScsConfigType,ArmMSysTickType,Stm32DeviceState
-      --root device.c target_cpu_state TargetCpuStateType
-      "${ATHRILL_TARGET_SOURCE_DIR}/cpu/stm32_state.c" "${ATHRILL_TARGET_SOURCE_DIR}/device/device.c")
-    add_test(NAME state-fields COMMAND Python3::Interpreter -B "${ATHRILL_DEVICE_DIR}/tools/state_fields.py" ${state_args})
-    add_test(NAME state-fields-mutations COMMAND Python3::Interpreter -B
-      "${CMAKE_CURRENT_SOURCE_DIR}/test/snapshot/test_state_fields.py"
-      "${ATHRILL_DEVICE_DIR}/tools/state_fields.py" ${state_args})
-    set_tests_properties(state-fields state-fields-mutations PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
-    if(ATHRILL_ENABLE_MULTI_INSTANCE)
+      get_target_property(state_includes athrill_stm32_device INCLUDE_DIRECTORIES)
+      get_target_property(state_defines athrill_stm32_device COMPILE_DEFINITIONS)
+      get_target_property(state_config athrill_stm32_config INTERFACE_COMPILE_DEFINITIONS)
+      list(APPEND state_includes "${ATHRILL_DEVICE_DIR}/include")
+      list(APPEND state_defines ${state_config} ATHRILL_TARGET_HAS_STATE ATHRILL_TARGET_BATCH_CLOCKS=1024U
+        ATHRILL_ENABLE_MULTI_INSTANCE ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE)
+      list(REMOVE_DUPLICATES state_defines)
+      list(TRANSFORM state_includes PREPEND "-I")
+      list(TRANSFORM state_defines PREPEND "-D")
+      set(state_args
+        --spec "${CMAKE_CURRENT_SOURCE_DIR}/docs" ${state_includes} ${state_defines}
+        --root stm32_state.c stm32_core_state TargetCoreType,CpuRegisterType,ArmMStateType,ArmMScsConfigType,ArmMSysTickType,Stm32DeviceState
+        --root device.c target_cpu_state TargetCpuStateType
+        "${ATHRILL_TARGET_SOURCE_DIR}/cpu/stm32_state.c" "${ATHRILL_TARGET_SOURCE_DIR}/device/device.c")
+      add_test(NAME state-fields COMMAND Python3::Interpreter -B "${ATHRILL_DEVICE_DIR}/tools/state_fields.py" ${state_args})
+      add_test(NAME state-fields-mutations COMMAND Python3::Interpreter -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/snapshot/test_state_fields.py"
+        "${ATHRILL_DEVICE_DIR}/tools/state_fields.py" ${state_args})
+      set_tests_properties(state-fields state-fields-mutations PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
       # off, 0: translate at once, default: only hot code
       set(jits off)
       if(ATHRILL_ENABLE_JIT)
