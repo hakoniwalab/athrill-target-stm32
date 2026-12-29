@@ -465,6 +465,31 @@ static void test_fault_classification(void)
 		ARM_M_BFSR_PRECISERR | ARM_M_BFSR_BFARVALID, 0U);
 }
 
+/* A division by zero with the trap on ends the block: nothing after it runs before its UsageFault. */
+static void test_division_by_zero(void)
+{
+	static const struct {
+		const char *name;
+		uint32 insn;	/* r2 = r1 / r0 */
+	} divisions[] = {
+		{"UDIV by zero traps", 0xFBB1F2F0U}, {"SDIV by zero traps", 0xFB91F2F0U}
+	};
+	TargetCoreType core;
+	uint32 i;
+
+	for (i = 0U; i < 2U; i++) {
+		init_core(&core, CODE_BASE);
+		core.reg.r[0] = 0U;
+		core.reg.r[1] = 7U;
+		core.m.ccr |= ARM_M_CCR_DIV_0_TRP;
+		put_insn32(CODE_BASE, divisions[i].insn);
+		put16(CODE_BASE + 4U, add_i8(3U, 1U));
+		put16(CODE_BASE + 6U, add_i8(3U, 1U));
+		(void)run_pair(divisions[i].name, &core, 3U);
+		require_fault_bits(divisions[i].name, ARM_M_UFSR_DIVBYZERO << 16, 0U, 0U);
+	}
+}
+
 static void test_data(void)
 {
 	static const uint32 edge[] = { 0U, 1U, 0x7FFFFFFFU, 0x80000000U, 0xFFFFFFFFU };
@@ -1709,6 +1734,7 @@ int main(void)
 	put32(ROM_BASE + 3U * 4U, CODE_BASE + 0x201U);
 	put32(ROM_BASE + 6U * 4U, CODE_BASE + 0x221U);
 	test_fault_classification();
+	test_division_by_zero();
 	test_data();
 	test_branches();
 	test_more_natives();
