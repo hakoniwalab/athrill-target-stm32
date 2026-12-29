@@ -47,6 +47,8 @@ unset(_stm32_gdb_rsp_api)
 set(ATHRILL_TARGET_HAS_CONSOLE_INPUT ON)
 set(ATHRILL_TARGET_HAS_INITIAL_MPU_MAP ON)
 set(ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE ON)
+set(ATHRILL_TARGET_HAS_STATE ON)
+add_compile_definitions(ATHRILL_TARGET_HAS_STATE)
 include("${ATHRILL_SOURCE_DIR}/cmake/AthrillCore.cmake")
 add_subdirectory(examples/host-functions)
 set(ATHRILL_TARGET_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -128,6 +130,7 @@ add_library(athrill_stm32_cpu STATIC
   src/cpu/thumb_exec.c
   src/cpu/thumb_fast.c
   src/cpu/memory_window.c
+  src/cpu/stm32_state.c
   src/cpu/thumb_exec16.c
   src/cpu/thumb_exec32.c
   src/cpu/thumb_gen16.c
@@ -162,7 +165,7 @@ target_include_directories(athrill_stm32_device PRIVATE
   "${ATHRILL_SRC_DIR}/device/peripheral/target" "${ATHRILL_SRC_DIR}/device/peripheral/serial/fifo"
   "${ATHRILL_APL_DIR}/include" "${ATHRILL_DEVICE_DIR}/src")
 stm32_target(athrill_stm32_device)
-target_link_libraries(athrill_stm32_device PRIVATE athrill_device)
+target_link_libraries(athrill_stm32_device PRIVATE athrill_device athrill_stm32_cpu)
 
 add_library(athrill_bus STATIC ${ATHRILL_BUS_SOURCES})
 stm32_target(athrill_bus)
@@ -329,7 +332,45 @@ if(BUILD_TESTING)
   # USART3 through the console UART model and the firmware echoes it.
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
+    get_target_property(state_includes athrill_stm32_device INCLUDE_DIRECTORIES)
+    get_target_property(state_defines athrill_stm32_device COMPILE_DEFINITIONS)
+    get_target_property(state_config athrill_stm32_config INTERFACE_COMPILE_DEFINITIONS)
+    list(APPEND state_includes "${ATHRILL_DEVICE_DIR}/include")
+    list(APPEND state_defines ${state_config} ATHRILL_TARGET_HAS_STATE ATHRILL_TARGET_BATCH_CLOCKS=1024U)
     if(ATHRILL_ENABLE_MULTI_INSTANCE)
+      list(APPEND state_defines ATHRILL_ENABLE_MULTI_INSTANCE ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE)
+    endif()
+    list(REMOVE_DUPLICATES state_defines)
+    list(TRANSFORM state_includes PREPEND "-I")
+    list(TRANSFORM state_defines PREPEND "-D")
+    set(state_args
+      --spec "${CMAKE_CURRENT_SOURCE_DIR}/docs" ${state_includes} ${state_defines}
+      --root stm32_state.c stm32_core_state TargetCoreType,CpuRegisterType,ArmMStateType,ArmMScsConfigType,ArmMSysTickType,Stm32DeviceState
+      --root device.c target_cpu_state TargetCpuStateType
+      "${ATHRILL_TARGET_SOURCE_DIR}/cpu/stm32_state.c" "${ATHRILL_TARGET_SOURCE_DIR}/device/device.c")
+    add_test(NAME state-fields COMMAND Python3::Interpreter -B "${ATHRILL_DEVICE_DIR}/tools/state_fields.py" ${state_args})
+    add_test(NAME state-fields-mutations COMMAND Python3::Interpreter -B
+      "${CMAKE_CURRENT_SOURCE_DIR}/test/snapshot/test_state_fields.py"
+      "${ATHRILL_DEVICE_DIR}/tools/state_fields.py" ${state_args})
+    set_tests_properties(state-fields state-fields-mutations PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+    if(ATHRILL_ENABLE_MULTI_INSTANCE)
+      # off, 0: translate at once, default: only hot code
+      set(jits off)
+      if(ATHRILL_ENABLE_JIT)
+        list(APPEND jits 0 default)
+      endif()
+      foreach(guest guest guest-m7)
+        foreach(jit ${jits})
+          foreach(spin 0 1)
+            foreach(skip 0 1)
+              add_test(NAME snapshot-${guest}-jit-${jit}-spin-${spin}-skip-${skip} COMMAND Python3::Interpreter -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/test/snapshot/run.py" $<TARGET_FILE:athrill3>
+                ${guest}.elf ${jit} ${spin} ${skip})
+              set_tests_properties(snapshot-${guest}-jit-${jit}-spin-${spin}-skip-${skip} PROPERTIES TIMEOUT 120)
+            endforeach()
+          endforeach()
+        endforeach()
+      endforeach()
       add_test(NAME test-file-console COMMAND Python3::Interpreter -B
         "${CMAKE_CURRENT_SOURCE_DIR}/test/test_files.py" $<TARGET_FILE:athrill3>
         "${CMAKE_CURRENT_SOURCE_DIR}/test/console/console.test" 3)

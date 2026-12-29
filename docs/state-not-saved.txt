@@ -1,0 +1,59 @@
+# File, member, reason
+stm32_state.c TargetCoreType.core_id The only core is zero.
+stm32_state.c TargetCoreType.reg registers visits CpuRegisterType.
+stm32_state.c TargetCoreType.data_fault_valid Cleared before execution.
+stm32_state.c TargetCoreType.data_fault_address Used only with data_fault_valid.
+stm32_state.c TargetCoreType.alignment_fault Cleared before execution.
+stm32_state.c TargetCoreType.it_written Set for the current instruction only.
+stm32_state.c TargetCoreType.m exceptions visits ArmMStateType.
+stm32_state.c TargetCoreType.systick stm32_core_state visits ArmMSysTickType.
+stm32_state.c TargetCoreType.scs stm32_core_state visits ArmMScsConfigType.
+stm32_state.c TargetCoreType.sync_exception Handled within the instruction and cleared before the next.
+stm32_state.c TargetCoreType.sync_return Used only with sync_exception.
+stm32_state.c TargetCoreType.exc_return_pending Cleared before execution.
+stm32_state.c TargetCoreType.exc_return Used only with exc_return_pending.
+stm32_state.c TargetCoreType.decoded_code Unused legacy pointer.
+stm32_state.c TargetCoreType.context Host bindings from cpu_init. The windows and the code caches are empty until the first instruction.
+stm32_state.c CpuRegisterType.next_pc Set before the instruction. The committed address is pc.
+stm32_state.c ArmMStateType.priority_check saved as priority_check and settled first.
+stm32_state.c ArmMStateType.num_irq Set by the board or the default NVIC configuration.
+stm32_state.c ArmMStateType.priority_bits Set by the board or the default NVIC configuration.
+stm32_state.c ArmMStateType.have_fp Fixed by the CPU profile.
+stm32_state.c ArmMScsConfigType.cpuid Fixed by the CPU profile.
+stm32_state.c ArmMScsConfigType.ccr_writable Fixed by the CPU profile.
+stm32_state.c Stm32DeviceState.core Bound by device_init.
+stm32_state.c Stm32DeviceState.clock Bound by device_init.
+stm32_state.c Stm32DeviceState.accessed Cleared at the start of each batch.
+stm32_state.c Stm32DeviceState.machine Bound by device_init.
+stm32_state.c Stm32DeviceState.map Bound by device_init.
+stm32_state.c Stm32DeviceState.console_input Bound by device_init.
+stm32_state.c Stm32DeviceState.frequency_hz From the machine configuration.
+stm32_state.c Stm32DeviceState.scs_data Backing for the SCS region pointer. Registers use the CPU and device fields.
+stm32_state.c Stm32DeviceState.dwt_data Backing for the DWT region pointer. Registers use the CPU and device fields.
+stm32_state.c Stm32DeviceState.mmio Bound by the device tree at registration.
+stm32_state.c Stm32DeviceState.numeric_host_values Cache of the matched configuration. The board looks up its values at startup.
+stm32_state.c Stm32DeviceState.numeric_host_value_count Number of cached settings.
+stm32_state.c Stm32DeviceState.machine_index Set by device_init.
+stm32_state.c Stm32DeviceState.runtime Built by the device tree. Its parts are visited by target_device_state.
+stm32_state.c Stm32DeviceState.failed Failure prevents a save.
+stm32_state.c Stm32DeviceState.plugin_mappings From the device configuration.
+stm32_state.c Stm32DeviceState.exdev_initialized External devices are refused.
+stm32_state.c Stm32DeviceState.disable_exdev Set by device_init for independent machines.
+device.c TargetCpuStateType.initialized Startup latch.
+device.c TargetCpuStateType.nvic_num_irq NVIC configuration from startup.
+device.c TargetCpuStateType.nvic_priority_bits NVIC configuration from startup.
+device.c TargetCpuStateType.device stm32_core_state visits Stm32DeviceState.
+device.c TargetCpuStateType.pc_sampling Host sampling option.
+device.c TargetCpuStateType.pc_sample_start Host sampling option.
+device.c TargetCpuStateType.pc_sample_used Host measurement.
+device.c TargetCpuStateType.sampled_clocks Host measurement.
+device.c TargetCpuStateType.halted_samples Host measurement.
+device.c TargetCpuStateType.sample_countdown Host measurement.
+device.c TargetCpuStateType.run_steps Host measurement.
+device.c TargetCpuStateType.pc_sample_block Host measurement.
+device.c TargetCpuStateType.pc_sample_count Host measurement.
+device.c TargetCpuStateType.print_state_hash Host output option.
+device.c TargetCpuStateType.pc_trace Host measurement. An open trace prevents a save.
+device.c TargetCpuStateType.pc_trace_clocks Host trace option.
+device.c TargetCpuStateType.pc_trace_skip_remaining Host trace counter.
+device.c TargetCpuStateType.pc_trace_remaining Host trace counter.
