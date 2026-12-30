@@ -15,6 +15,7 @@
 #include "athrill_idle_spin_halt.h"
 #include "state_hash.h"
 #include "athrill_machine_thread.h"
+#include "machine/machine_state.h"
 
 /* STM32F76x/H743: 4 priority bits, FPv5-D16; Cortex-M7 r1p0. */
 #define STM32_CPUID		0x411FC270U
@@ -282,7 +283,9 @@ void cpu_init(void)
 	stm32_idle_spin_halt_init();
 	fp_host_fast = read_mode("DEVICE_CONFIG_ARM_FP_MODE");
 	exec_fast = read_mode("DEVICE_CONFIG_ARM_EXEC_MODE");
-	open_pc_trace(state);
+	if (!athrill_machine_restoring()) {
+		open_pc_trace(state);
+	}
 	state->pc_sampling = (cpuemu_get_devcfg_value("DEBUG_PC_SAMPLE_START", &state->pc_sample_start) == STD_E_OK);
 	if (!state->initialized) {
 		uint32 value;

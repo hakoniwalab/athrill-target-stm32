@@ -19,6 +19,7 @@
 #include "athrill_device_if.h"
 #include "console_input_buffer.h"
 #include "athrill_machine_thread.h"
+#include "machine/machine_state.h"
 #include "bus.h"
 #include "cpuemu_ops.h"
 #include "device.h"
@@ -42,6 +43,18 @@ static std_bool stm32_console_read(void *context, uint32 channel, uint64 since, 
 	return (channel == 0U) ? console_input_read(device->console_input, since, data) : FALSE;
 }
 
+static std_bool restoring(void *target)
+{
+	(void)target;
+	return athrill_machine_restoring();
+}
+
+static const char *changes_directory(void *target)
+{
+	(void)target;
+	return athrill_machine_changes_directory();
+}
+
 static const AthrillDeviceTargetOps target_ops = {
 	ATHRILL_DEVICE_ABI_MAJOR, ATHRILL_DEVICE_ABI_MINOR, sizeof(AthrillDeviceTargetOps),
 	/* REQUIRED operations: target_host.c */
@@ -63,7 +76,9 @@ static const AthrillDeviceTargetOps target_ops = {
 	/* ABI 1.23 REQUIRED operation: target_host.c */
 	stm32_host_request_system_reset,
 	/* ABI 1.25: clock-stamped terminal input */
-	stm32_console_read
+	stm32_console_read,
+	.restoring = restoring,
+	.changes_directory = changes_directory,
 };
 
 static uint32 collect_host_values(Stm32DeviceState *device, AthrillDeviceHostValue values[STM32_MAX_HOST_VALUES])

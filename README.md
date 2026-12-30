@@ -22,6 +22,7 @@ with its RTOS, interrupts, DMA and drivers. Nothing is rebuilt for the host.
 | See the vehicle's true motion in a browser next to Hawkeye, with Hakoniwa Drone or Gazebo physics | a Business Pack Recipe that builds it (macOS, WSL2) | [Fly in Hakoniwa](#fly-in-hakoniwa-processor-in-the-loop) |
 | Run PX4 SIH, Zephyr or ArduPilot without Hakoniwa | the release `athrill3` | [Try it in two minutes](#try-it-in-two-minutes) |
 | Run two PX4 boards in one process with a shared aircraft world | a multi-instance build | [Two machines](docs/two-machines.md) |
+| Save a running board or a flight and go on from there, several times | a multi-instance build | [Snapshots](docs/snapshot.md) |
 | Connect PX4 to Raspberry Pi OS over CAN | a multi-instance build with the bus and Armv8-A CPU module | [PX4 and Raspberry Pi OS on CAN](examples/px4-raspberry-pi-can) |
 | Check a board-firmware regression beyond SITL | PX4 trial results and plans | [Beyond SITL](docs/px4-regression-coverage.md) |
 
@@ -358,7 +359,7 @@ comparison above, on ArduCopter; against QEMU, none. Feedback on test cases, mis
 ## Documents and license
 
 - [STM32 CPU, board and device configuration](docs/configuration.md)
-- [Two machines](docs/two-machines.md), [PX4 and Raspberry Pi OS on CAN](examples/px4-raspberry-pi-can)
+- [Two machines](docs/two-machines.md), [snapshots](docs/snapshot.md), [PX4 and Raspberry Pi OS on CAN](examples/px4-raspberry-pi-can)
 - [Athrill, and how it differs from QEMU and Renode](docs/athrill.md)
 - [Design decisions](docs/design.md), [survey of existing approaches](docs/survey.md)
 - [Testing](docs/testing.md), [verification](docs/verification.md), [performance](docs/performance.md)

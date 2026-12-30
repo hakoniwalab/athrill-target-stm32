@@ -7,9 +7,39 @@
 #include "peripheral/arm_m_scs_device.h"
 #include "peripheral/arm_m_dwt.h"
 #include "device_tree.h"
+#include "machine/machine_state.h"
+#include "stm32_state.h"
+#include "athrill_device_if.h"
 #ifdef EXDEV_ENABLE
 #include "athrill_device.h"
 #endif
+
+void target_cpu_state(const AthrillStateParts *parts)
+{
+	CpuType *cpu = &virtual_cpu;
+	TargetCoreType *core = &cpu->cores[0].core;
+	TargetCpuStateType *state = &cpu->target_state;
+	if (parts->mode == ATHRILL_STATE_LOADED) {
+		cpu->current_core = &cpu->cores[0];
+		return;
+	}
+	const AthrillStateIo *io = parts->begin(parts->context, "cpu", "", "stm32", 1);
+	if (io) {
+		if (io->mode == ATHRILL_STATE_ASK && state->pc_trace) {
+			io->refuse(io->context, "DEVICE_CONFIG_ARM_PC_TRACE_FILE is open");
+		}
+		stm32_core_state(core, &state->device, io);
+		parts->end(parts->context);
+	}
+}
+
+void target_device_state(const AthrillStateParts *parts)
+{
+	Stm32DeviceState *device = &virtual_cpu.target_state.device;
+	if (device->runtime) {
+		athrill_device_state(device->runtime, parts);
+	}
+}
 
 void stm32_device_request_system_reset(Stm32DeviceState *device)
 {
