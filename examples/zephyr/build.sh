@@ -54,8 +54,12 @@ case " $BOARDS " in
 		git -C "$NXP" checkout -q FETCH_HEAD
 	fi
 	du -sh "$NXP"
-	echo "the files below name no BSD-3-Clause licence:"
-	(cd "$NXP/mcux" && grep -rL "BSD-3-Clause" mcux-sdk-ng/devices/arm mcux-sdk-ng/devices/RT/RT1050 mcux-sdk-ng/middleware middleware || true)
+	# read in every build, but for chips with a secure subsystem only
+	mkdir -p "$NXP/mcux/middleware/mcux-secure-subsystem/zephyr"
+	: > "$NXP/mcux/middleware/mcux-secure-subsystem/zephyr/CMakeLists.txt"
+	echo "licence lines of the files taken one by one:"
+	(cd "$NXP/mcux" && grep -riE "licen[sc]e|copyright|SPDX" mcux-sdk-ng/devices/arm mcux-sdk-ng/devices/RT/RT1050 \
+		mcux-sdk-ng/middleware middleware || true)
 	MODULES="$MODULES;/src/modules/hal/nxp" ;;
 esac
 
