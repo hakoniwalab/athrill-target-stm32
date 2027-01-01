@@ -55,10 +55,25 @@ static uint8 *encode_core(uint8 *out, const TargetCoreType *core, Stm32DeviceSta
 		systick.csr, systick.rvr, systick.cvr, systick.calib,
 		demcr, dwt_ctrl, dwt_cyccnt,
 	};
-	_Static_assert((CPU_REG_SP + 32U) * 4U + sizeof(words) + 4U * ARM_M_EXC_NUM <= CORE_STATE_BYTES,
+	_Static_assert((CPU_REG_SP + 32U) * 4U + sizeof(words) + 16U + 8U * ARM_M_MPU_MAX_REGIONS + 4U * ARM_M_EXC_NUM <= CORE_STATE_BYTES,
 		"core state exceeds the serialization buffer");
 	for (i = 0U; i < sizeof(words) / sizeof(words[0]); i++) {
 		out = append_u32(out, words[i]);
+	}
+	/* Keep the original hash for the reset configuration. */
+	uint32 changed = m.mmfar | m.mpu_ctrl | m.mpu_rnr | (m.mpu_regions ^ 8U);
+	for (i = 0U; i < m.mpu_regions; i++) {
+		changed |= m.mpu_rbar[i] | m.mpu_rasr[i];
+	}
+	if (changed) {
+		out = append_u32(out, m.mmfar);
+		out = append_u32(out, m.mpu_ctrl);
+		out = append_u32(out, m.mpu_rnr);
+		out = append_u32(out, m.mpu_regions);
+		for (i = 0U; i < m.mpu_regions; i++) {
+			out = append_u32(out, m.mpu_rbar[i]);
+			out = append_u32(out, m.mpu_rasr[i]);
+		}
 	}
 	for (i = 0U; i < ARM_M_EXC_NUM; i++) {
 		*out++ = m.active[i];

@@ -137,13 +137,17 @@ echo "ELF sha256: $ELF_SHA"
 # (accelerometer and gyroscope on SPI1, as on the real board), so PX4 runs
 # two IMUs; every determinism, flight-log and MAVLink flight check passes.
 # With the board without the BMI055 the old values return.
-# docs/verification.md keeps the release run's values.
+# Re-recorded 2027-01-02 (instructions, console): the CPU has its memory
+# protection unit with 8 regions, and PX4 clears them at start, 52
+# instructions more up to the end. The console differs only in the clock of
+# Athrill's last line. SD card image, ULog and F-RAM are unchanged.
+# docs/verification.md lists the same values.
 PUBLISHED_ELF=f8a78a13f3a545305cce45eeef677e4d436325ee6a6065b1753c387283f3d05e
-PUBLISHED_STEPS=2904813819
+PUBLISHED_STEPS=2904813871
 PUBLISHED_ULOG=c8ad46d873743959c4954bfeff4a6d6215af7054c58ed0ea557e730fd1d06a22
 PUBLISHED_FRAM=44e8812fac951efba3852303948d8e6d8330cb1297c530fc22b913e924646325
 # Console after normalize_console.
-PUBLISHED_CONSOLE=0ffcb425db7d1a40ce0e2c1d0684ee8b7d7a5f38fab4bed8aa49af256bad0fe5
+PUBLISHED_CONSOLE=1e61253580f9a999f630895f78ab2342b198d959f92cb373abe64e852fd2e9b2
 PUBLISHED_SD=fdf844face8f088aa1d600fb4b794c5dbe6e9aead36cce465859aeff43b4dc1b
 
 rm -rf "$WORK"

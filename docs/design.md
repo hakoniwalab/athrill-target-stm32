@@ -44,9 +44,16 @@ needs to run and to be checked, not the whole chip:
 - Exception model: reset, NVIC with priorities, SysTick, PendSV and SVCall,
   exception entry and return with the stacked frame, lazy floating-point
   stacking as configured by the firmware.
-- MPU (PMSAv7) as far as NuttX and PX4 configure it. *Now: not modelled
-  yet (PX4 runs without it being enforced), nor the FPU's access control
-  (CPACR) and the faults of memory accesses.*
+- The PMSAv7 MPU checks instruction fetch, data and stack accesses and
+  raises MemManage faults. The Cortex-M7 node's optional
+  `athrill,num-mpu-regions` selects 8 (default) or 16 regions. The data
+  and code windows cover only a span of equal permissions. A change of
+  settings or privilege drops the windows. With the MPU enabled, native
+  blocks check the whole instruction span on entry. The JIT refreshes
+  its data ranges on a change of MPU generation. A transfer outside
+  those ranges runs through the interpreter, which can raise a fault.
+- TEX, S, C and B are stored. Memory type, ordering and cache effects
+  and the FPU access control (CPACR) are outside the model.
 - Caches and the TCMs: accepted and reported as present; no cache effects
   are modelled.
 

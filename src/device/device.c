@@ -9,6 +9,7 @@
 #include "device_tree.h"
 #include "machine/machine_state.h"
 #include "stm32_state.h"
+#include "memory_window.h"
 #include "athrill_device_if.h"
 #ifdef EXDEV_ENABLE
 #include "athrill_device.h"
@@ -21,9 +22,10 @@ void target_cpu_state(const AthrillStateParts *parts)
 	TargetCpuStateType *state = &cpu->target_state;
 	if (parts->mode == ATHRILL_STATE_LOADED) {
 		cpu->current_core = &cpu->cores[0];
+		memory_window_invalidate(core);
 		return;
 	}
-	const AthrillStateIo *io = parts->begin(parts->context, "cpu", "", "stm32", 1);
+	const AthrillStateIo *io = parts->begin(parts->context, "cpu", "", "stm32", 2);
 	if (io) {
 		if (io->mode == ATHRILL_STATE_ASK && state->pc_trace) {
 			io->refuse(io->context, "DEVICE_CONFIG_ARM_PC_TRACE_FILE is open");

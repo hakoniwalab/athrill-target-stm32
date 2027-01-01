@@ -44,6 +44,8 @@ COLD_PATH static void reset_core(const TargetCpuStateType *state, TargetCoreType
 	core->context = context;
 	core->reset_pending = TRUE;
 	ArmMReset(&core->m, state->nvic_num_irq, state->nvic_priority_bits, TRUE);
+	ArmMMPUReset(&core->m, state->mpu_regions);
+	memory_window_invalidate(core);
 	core->scs.cpuid = STM32_CPUID;
 	core->scs.ccr_writable = STM32_CCR_WRITABLE;
 }
@@ -300,6 +302,7 @@ void cpu_init(void)
 		 */
 		state->nvic_num_irq = ARM_M_EXC_NUM - ARM_M_EXC_IRQ0;
 		state->nvic_priority_bits = 4U;
+		state->mpu_regions = 8U;
 		state->sample_countdown = PC_SAMPLE_INTERVAL;
 		state->print_state_hash = (cpuemu_get_devcfg_value("DEVICE_CONFIG_STATE_HASH", &value) == STD_E_OK)
 			&& (value == 1U);
@@ -586,13 +589,16 @@ CoreIdType cpu_get_core_id(const TargetCoreType *core)
 
 /* The board's NVIC (device_tree.c, after the build, before the first
  * instruction): the reset state of every core with that size. */
-void stm32_cpu_configure_nvic(CpuType *cpu, uint32 num_irq, uint32 priority_bits)
+void stm32_cpu_configure_nvic(CpuType *cpu, uint32 num_irq, uint32 priority_bits, uint32 mpu_regions)
 {
 	CoreIdType i;
 
 	cpu->target_state.nvic_num_irq = num_irq;
 	cpu->target_state.nvic_priority_bits = priority_bits;
+	cpu->target_state.mpu_regions = mpu_regions;
 	for (i = 0; i < cpu->core_id_num; i++) {
 		ArmMReset(&cpu->cores[i].core.m, num_irq, priority_bits, TRUE);
+		ArmMMPUReset(&cpu->cores[i].core.m, mpu_regions);
+		memory_window_invalidate(&cpu->cores[i].core);
 	}
 }

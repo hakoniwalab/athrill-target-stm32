@@ -49,6 +49,7 @@ typedef struct {
 	struct ThumbDecoded *decode_cache;
 	MemoryWindowType memory_windows[2];
 	MemoryWindowType memory_code_window;
+	uint64 mpu_generation;	/* Host permission cache key */
 	std_bool exec_fast;
 	std_bool fp_host_fast;
 	struct TargetCpuState *trace;

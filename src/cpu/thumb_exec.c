@@ -31,11 +31,14 @@ static inline int thumb_popcount(uint32 value)
 #define thumb_popcount(value) __builtin_popcount(value)
 #endif
 
-static Std_ReturnType fetch(const TargetCoreType *core, uint32 address, uint32 *insn, uint32 *length)
+static Std_ReturnType fetch(const TargetCoreType *core, uint32 address, uint32 *insn, uint32 *length, bool execute)
 {
 	uint16 hw1;
 	uint16 hw2;
 
+	if (execute && !ArmMMPUAllows(&core->m, address, 2U, ArmMPrivileged(&core->m), ARM_M_MPU_EXEC)) {
+		return STD_E_PERM;
+	}
 	if (bus_get_data16(core->core_id, address, &hw1) != STD_E_OK) {
 		return STD_E_SEGV;
 	}
@@ -43,6 +46,9 @@ static Std_ReturnType fetch(const TargetCoreType *core, uint32 address, uint32 *
 		*insn = hw1;
 		*length = 2U;
 		return STD_E_OK;
+	}
+	if (execute && !ArmMMPUAllows(&core->m, address + 2U, 2U, ArmMPrivileged(&core->m), ARM_M_MPU_EXEC)) {
+		return STD_E_PERM;
 	}
 	if (bus_get_data16(core->core_id, address + 2U, &hw2) != STD_E_OK) {
 		return STD_E_SEGV;
@@ -75,6 +81,7 @@ typedef struct ThumbDecoded {
 	const void *jit_code;
 	uint32 jit_epoch;
 	uint16 jit_length;
+	uint16 jit_bytes;	/* permission check covers all instruction halfwords */
 	uint16 jit_visits;	/* arrivals here while it was cold (thumb_jit_is_cold()) */
 	uint32 jit_failed_epoch;	/* translation failed in this epoch: not tried again */
 #endif
@@ -267,6 +274,9 @@ static inline const ThumbDecodedType *decoded_at(TargetCoreType *core, uint32 pc
 
 	if (e->pc == pc) {
 		if (e->rom) {
+			if ((core->m.mpu_ctrl & ARM_M_MPU_ENABLE) && !memory_window_code_pointer(core, pc, e->length)) {
+				return NULL;
+			}
 			return e;
 		}
 		p = memory_window_code_pointer(core, pc, e->length);
@@ -313,6 +323,10 @@ COLD_PATH static Std_ReturnType complete(TargetCoreType *core, Std_ReturnType er
 		/* UNDEFINED (no executor, or an UNDEFINED case of an encoding): UsageFault UNDEFINSTR */
 		core->m.cfsr |= ARM_M_UFSR_UNDEFINSTR << 16;
 		return take(core, ArmMTakeSynchronous(core, ARM_M_EXC_USAGEFAULT, core->reg.pc));
+	}
+	if (err == STD_E_PERM) {
+		core->access_fault = TRUE;
+		return take(core, ArmMTakeSynchronous(core, ARM_M_EXC_MEMMANAGE, core->reg.pc));
 	}
 	if (err == STD_E_SEGV) {
 		core->access_fault = TRUE;
@@ -391,7 +405,11 @@ COLD_PATH static Std_ReturnType execute_slow(TargetCoreType *core)
 		}
 		return complete(core, err);
 	}
-	err = fetch(core, core->reg.pc, &insn, &length);
+	err = fetch(core, core->reg.pc, &insn, &length, TRUE);
+	if (err == STD_E_PERM) {
+		core->access_fault = TRUE;
+		return take(core, ArmMInstructionFault(core, core->reg.pc));
+	}
 	if (err != STD_E_OK) {
 		core->access_fault = TRUE;
 		/* An instruction fetch from an unmapped address is a bus error
@@ -518,6 +536,7 @@ enum {
 };
 
 typedef struct {
+	uint64 bias;	/* scratch for a native access within a multiple transfer */
 	uint64 clock_base;	/* the clock when the run started: the clock is clock_base + done */
 	uint64 budget;		/* clocks this run may use: a block's entry check */
 	uint64 chain_slot;	/* the unlinked chain exit the run ended at (0: none) */
@@ -535,6 +554,9 @@ typedef struct {
 	uint32 start;
 	uint32 size;
 	uint8 *data;
+	std_bool dynamic;
+	uint64 end;
+	uint64 bias;
 } ThumbJitRegion;
 
 /* the plain RAM regions, the stack's first; an access tries them in this order */
@@ -555,6 +577,8 @@ typedef struct ThumbJitState {
 	uint64 translated;
 	uint64 failures;
 	uint64 flushes;	/* the cache's flushes seen (each one ends an epoch) */
+	std_bool protected;
+	uint64 mpu_generation;
 	ThumbJitRegion rams[THUMB_JIT_MAX_RAMS];
 	uint32 ram_count;
 	const ThumbJitRegion *cur;	/* the RAM region the access being emitted is for */
@@ -801,11 +825,12 @@ static inline ThumbDecodedType *thumb_jit_entry(const TargetCoreType *core, uint
 }
 
 /* An exit to a known PC (PC written): straight on to its block when linked. */
-static void thumb_jit_exit_to(AthrillJitBuilder *b, uint32 pc)
+static void thumb_jit_exit_to(ThumbJitState *jit, AthrillJitBuilder *b, uint32 pc)
 {
 	AthrillAddrType idle_pc = athrill_idle_spin_halt_idle_pc();
 
-	if ((AthrillAddrType)pc == idle_pc) {
+	/* Protected blocks return to the entry check before every new PC. */
+	if (jit->protected || (AthrillAddrType)pc == idle_pc) {
 		athrill_jit_exit(b);
 		return;
 	}
@@ -982,7 +1007,13 @@ static uint32 thumb_jit_cond_mask(uint32 cond)
 /* A word of ROM at address, for a literal load (FALSE: not ROM). */
 static std_bool thumb_jit_rom_word(TargetCoreType *core, uint32 address, uint32 *value)
 {
-	const uint8 *p = memory_window_code_pointer(core, address, 4U);
+	const uint8 *p;
+
+	/* A literal is a data read. Its permissions can change after translation. */
+	if (core->m.mpu_ctrl & ARM_M_MPU_ENABLE) {
+		return FALSE;
+	}
+	p = memory_window_code_pointer(core, address, 4U);
 
 	if ((p == NULL) || !memory_window_code_is_rom(core)) {
 		return FALSE;
@@ -1091,7 +1122,7 @@ static std_bool thumb_jit_native(ThumbJitState *jit, TargetCoreType *core, Athri
 			THUMB_JIT_DIFF_COUNT(b, THUMB_JIT_DIFF_B_W);
 			athrill_jit_mov(b, TJ_CORE(reg.pc, 4), athrill_jit_imm((sint64)target));
 			athrill_jit_mov(b, TJ_CORE(reg.next_pc, 4), athrill_jit_imm((sint64)target));
-			thumb_jit_exit_to(b, target);
+			thumb_jit_exit_to(jit, b, target);
 			*ends = TRUE;
 			return TRUE;
 		case T32_32_ADD_i_T3:
@@ -1221,7 +1252,7 @@ static std_bool thumb_jit_native(ThumbJitState *jit, TargetCoreType *core, Athri
 		athrill_jit_mov(b, TJ_R(14U), athrill_jit_imm((sint64)(pc4 | 1U)));	/* LR */
 		athrill_jit_mov(b, TJ_CORE(reg.pc, 4), athrill_jit_imm((sint64)target));
 		athrill_jit_mov(b, TJ_CORE(reg.next_pc, 4), athrill_jit_imm((sint64)target));
-		thumb_jit_exit_to(b, target);
+		thumb_jit_exit_to(jit, b, target);
 		*ends = TRUE;
 		return TRUE;
 	}
@@ -1331,7 +1362,7 @@ static std_bool thumb_jit_native(ThumbJitState *jit, TargetCoreType *core, Athri
 		THUMB_JIT_DIFF_COUNT(b, THUMB_JIT_DIFF_B);
 		athrill_jit_mov(b, TJ_CORE(reg.pc, 4), athrill_jit_imm((sint64)target));
 		athrill_jit_mov(b, TJ_CORE(reg.next_pc, 4), athrill_jit_imm((sint64)target));
-		thumb_jit_exit_to(b, target);
+		thumb_jit_exit_to(jit, b, target);
 		*ends = TRUE;
 		return TRUE;
 	case T32_16_CPSID_T1_AS:
@@ -1524,6 +1555,10 @@ static void thumb_jit_emit_call(ThumbJitState *jit, AthrillJitBuilder *b, const 
 	athrill_jit_jump_if(b, ATHRILL_JIT_NE, TJ_CORE(reg.next_pc, 4), athrill_jit_imm((sint64)next), taken);
 	athrill_jit_mov(b, TJ_CORE(reg.pc, 4), athrill_jit_imm((sint64)next));
 	thumb_jit_checks(b, core, kind);
+	if (jit->protected && kind != THUMB_JIT_PURE) {
+		athrill_jit_exit_if(b, ATHRILL_JIT_NE, TJ_CORE(context.mpu_generation, 8),
+			athrill_jit_abs(&jit->mpu_generation, 8));
+	}
 }
 
 /*
@@ -1583,6 +1618,46 @@ static void thumb_jit_find_rams(ThumbJitState *jit, const TargetCoreType *core, 
 	}
 }
 
+/* Native blocks use these slots by address. Empty slots always miss. */
+static void thumb_jit_set_span(ThumbJitRegion *slot, const MemoryWindowType *w)
+{
+	slot->start = w->start;
+	slot->end = (uint64)w->start + w->size;
+	slot->bias = (uint64)(uintptr_t)w->data - w->start;
+}
+
+static void thumb_jit_protected_regions(ThumbJitState *jit, const TargetCoreType *core)
+{
+	MemoryWindowType all[32];
+	MemoryWindowType stack;
+	uint32 n = memory_window_regions(core, all, 32U);
+	uint32 used = 0U;
+	uint32 i;
+
+	memset(jit->rams, 0, sizeof(jit->rams));
+	memset(&jit->rom, 0, sizeof(jit->rom));
+	jit->rom.dynamic = TRUE;
+	jit->rom.known = TRUE;
+	jit->ram_count = THUMB_JIT_MAX_RAMS;
+	for (i = 0U; i < jit->ram_count; i++) {
+		jit->rams[i].dynamic = TRUE;
+	}
+	if (memory_window_region(core, core->reg.r[13], &stack) && stack.writable) {
+		thumb_jit_set_span(&jit->rams[used++], &stack);
+	}
+	for (i = 0U; i < n; i++) {
+		if (!all[i].writable) {
+			if (!jit->rom.end) {
+				thumb_jit_set_span(&jit->rom, &all[i]);
+			}
+		}
+		else if (used < jit->ram_count && (!used || all[i].start != jit->rams[0].start)) {
+			thumb_jit_set_span(&jit->rams[used++], &all[i]);
+		}
+	}
+	jit->mpu_generation = core->context.mpu_generation;
+}
+
 /* T0 = (R[n] + imm) mod 2^32 */
 static void thumb_jit_address(AthrillJitBuilder *b, uint32 n, uint32 imm)
 {
@@ -1594,13 +1669,26 @@ static void thumb_jit_address(AthrillJitBuilder *b, uint32 n, uint32 imm)
 /* jump to slow unless [T0, T0 + size) lies in region (T1 scratch) */
 static void thumb_jit_guard(AthrillJitBuilder *b, const ThumbJitRegion *r, uint32 size, AthrillJitLabel *outside)
 {
+	if (r->dynamic) {
+		athrill_jit_jump_if(b, ATHRILL_JIT_LTU, TJ_T0, athrill_jit_abs(&r->start, 4), outside);
+		athrill_jit_alu(b, ATHRILL_JIT_ADD, TJ_T1, TJ_T0, athrill_jit_imm(size));
+		athrill_jit_jump_if(b, ATHRILL_JIT_GTU, TJ_T1, athrill_jit_abs(&r->end, 8), outside);
+		return;
+	}
 	athrill_jit_alu(b, ATHRILL_JIT_SUB, TJ_T1, TJ_T0, athrill_jit_imm((sint64)r->start));
 	athrill_jit_jump_if(b, ATHRILL_JIT_GTU, TJ_T1, athrill_jit_imm((sint64)(r->size - size)), outside);
 }
 
-static sint64 thumb_jit_bias(const ThumbJitRegion *r, uint32 offset)
+static AthrillJitOperand thumb_jit_bias(AthrillJitBuilder *b, const ThumbJitRegion *r, uint32 offset)
 {
-	return (sint64)((uint64)(uintptr_t)r->data - r->start + offset);
+	if (!r->dynamic) {
+		return athrill_jit_imm((sint64)((uint64)(uintptr_t)r->data - r->start + offset));
+	}
+	if (offset == 0U) {
+		return athrill_jit_abs(&r->bias, 8);
+	}
+	athrill_jit_alu(b, ATHRILL_JIT_ADD, TJ_CTX(bias, 8), athrill_jit_abs(&r->bias, 8), athrill_jit_imm(offset));
+	return TJ_CTX(bias, 8);
 }
 
 /*
@@ -1662,7 +1750,7 @@ static void thumb_jit_load(ThumbJitState *jit, AthrillJitBuilder *b, uint32 t, u
 	ThumbJitRamTry r;
 
 	for (thumb_jit_ram_begin(b, &r, size, not_ram, done); thumb_jit_ram_guard(jit, b, &r); thumb_jit_ram_end(b, &r)) {
-		athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 0U)), (uint8)size, FALSE);
+		athrill_jit_load_host(b, TJ_T1, TJ_T0, thumb_jit_bias(b, jit->cur, 0U), (uint8)size, FALSE);
 		athrill_jit_mov(b, TJ_R(t), TJ_T1);
 	}
 	athrill_jit_label_place(b, not_ram);
@@ -1670,7 +1758,7 @@ static void thumb_jit_load(ThumbJitState *jit, AthrillJitBuilder *b, uint32 t, u
 		athrill_jit_jump(b, slow);
 	} else {
 		thumb_jit_guard(b, &jit->rom, size, slow);
-		athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(&jit->rom, 0U)), (uint8)size, FALSE);
+		athrill_jit_load_host(b, TJ_T1, TJ_T0, thumb_jit_bias(b, &jit->rom, 0U), (uint8)size, FALSE);
 		athrill_jit_mov(b, TJ_R(t), TJ_T1);
 	}
 	athrill_jit_label_place(b, done);
@@ -1683,7 +1771,7 @@ static void thumb_jit_store(ThumbJitState *jit, AthrillJitBuilder *b, uint32 t, 
 	ThumbJitRamTry r;
 
 	for (thumb_jit_ram_begin(b, &r, size, slow, done); thumb_jit_ram_guard(jit, b, &r); thumb_jit_ram_end(b, &r)) {
-		athrill_jit_store_host(b, TJ_R(t), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 0U)), (uint8)size);
+		athrill_jit_store_host(b, TJ_R(t), TJ_T0, thumb_jit_bias(b, jit->cur, 0U), (uint8)size);
 	}
 	athrill_jit_label_place(b, done);
 }
@@ -1727,10 +1815,10 @@ static void thumb_jit_transfer_list(ThumbJitState *jit, AthrillJitBuilder *b, ui
 			continue;
 		}
 		if (load) {
-			athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * k)), 4U, FALSE);
+			athrill_jit_load_host(b, TJ_T1, TJ_T0, thumb_jit_bias(b, jit->cur, 4U * k), 4U, FALSE);
 			athrill_jit_mov(b, TJ_R(i), TJ_T1);
 		} else {
-			athrill_jit_store_host(b, TJ_R(i), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * k)), 4U);
+			athrill_jit_store_host(b, TJ_R(i), TJ_T0, thumb_jit_bias(b, jit->cur, 4U * k), 4U);
 		}
 		k++;
 	}
@@ -1901,14 +1989,14 @@ static std_bool thumb_jit_native_memory32(ThumbJitState *jit, TargetCoreType *co
 			     thumb_jit_ram_end(b, &ram_try)) {
 				if (id == T32_32_LDRD_i_T1_off) {
 					/* both words read before either register is written (n may be t or t2) */
-					athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U)), 4U, FALSE);
+					athrill_jit_load_host(b, TJ_T1, TJ_T0, thumb_jit_bias(b, jit->cur, 4U), 4U, FALSE);
 					athrill_jit_mov(b, TJ_CTX(fy, 4), TJ_T1);
-					athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 0U)), 4U, FALSE);
+					athrill_jit_load_host(b, TJ_T1, TJ_T0, thumb_jit_bias(b, jit->cur, 0U), 4U, FALSE);
 					athrill_jit_mov(b, TJ_R(t), TJ_T1);
 					athrill_jit_mov(b, TJ_R(t2), TJ_CTX(fy, 4));
 				} else {
-					athrill_jit_store_host(b, TJ_R(t), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 0U)), 4U);
-					athrill_jit_store_host(b, TJ_R(t2), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U)), 4U);
+					athrill_jit_store_host(b, TJ_R(t), TJ_T0, thumb_jit_bias(b, jit->cur, 0U), 4U);
+					athrill_jit_store_host(b, TJ_R(t2), TJ_T0, thumb_jit_bias(b, jit->cur, 4U), 4U);
 				}
 			}
 			athrill_jit_label_place(b, ram_done);
@@ -1964,14 +2052,14 @@ static std_bool thumb_jit_native_memory32(ThumbJitState *jit, TargetCoreType *co
 
 			for (thumb_jit_ram_begin(b, &ram_try, 4U, not_ram, loaded); thumb_jit_ram_guard(jit, b, &ram_try);
 			     thumb_jit_ram_end(b, &ram_try)) {
-				athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 0U)), 4U, FALSE);
+				athrill_jit_load_host(b, TJ_T1, TJ_T0, thumb_jit_bias(b, jit->cur, 0U), 4U, FALSE);
 			}
 			athrill_jit_label_place(b, not_ram);
 			if (!jit->rom.known) {
 				athrill_jit_jump(b, slow->start);
 			} else {
 				thumb_jit_guard(b, &jit->rom, 4U, slow->start);
-				athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(&jit->rom, 0U)), 4U, FALSE);
+				athrill_jit_load_host(b, TJ_T1, TJ_T0, thumb_jit_bias(b, &jit->rom, 0U), 4U, FALSE);
 			}
 			athrill_jit_label_place(b, loaded);
 			athrill_jit_mov(b, TJ_S(d), TJ_T1);
@@ -1981,7 +2069,7 @@ static std_bool thumb_jit_native_memory32(ThumbJitState *jit, TargetCoreType *co
 
 			for (thumb_jit_ram_begin(b, &ram_try, 4U, slow->start, stored); thumb_jit_ram_guard(jit, b, &ram_try);
 			     thumb_jit_ram_end(b, &ram_try)) {
-				athrill_jit_store_host(b, TJ_S(d), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 0U)), 4U);
+				athrill_jit_store_host(b, TJ_S(d), TJ_T0, thumb_jit_bias(b, jit->cur, 0U), 4U);
 			}
 			athrill_jit_label_place(b, stored);
 		}
@@ -2004,10 +2092,10 @@ static std_bool thumb_jit_native_memory32(ThumbJitState *jit, TargetCoreType *co
 				}
 				for (k = 0U; k < count; k++) {
 					if (id == T32_32_VLDM_T2) {
-						athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * k)), 4U, FALSE);
+						athrill_jit_load_host(b, TJ_T1, TJ_T0, thumb_jit_bias(b, jit->cur, 4U * k), 4U, FALSE);
 						athrill_jit_mov(b, TJ_S(d + k), TJ_T1);
 					} else {
-						athrill_jit_store_host(b, TJ_S(d + k), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * k)), 4U);
+						athrill_jit_store_host(b, TJ_S(d + k), TJ_T0, thumb_jit_bias(b, jit->cur, 4U * k), 4U);
 					}
 				}
 			}
@@ -2269,7 +2357,7 @@ static std_bool thumb_jit_native_memory(ThumbJitState *jit, TargetCoreType *core
 			     thumb_jit_ram_end(b, &ram_try)) {
 				for (i = 0U, k = 0U; i < 15U; i++) {
 					if ((registers & (1U << i)) != 0U) {
-						athrill_jit_store_host(b, TJ_R(i), TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * k)), 4U);
+						athrill_jit_store_host(b, TJ_R(i), TJ_T0, thumb_jit_bias(b, jit->cur, 4U * k), 4U);
 						k++;
 					}
 				}
@@ -2299,7 +2387,7 @@ static std_bool thumb_jit_native_memory(ThumbJitState *jit, TargetCoreType *core
 			     thumb_jit_ram_end(b, &ram_try)) {
 				if ((registers & (1U << 15)) != 0U) {
 					/* the PC value first: an EXC_RETURN value or a clear bit 0 (EPSR.T) takes the C path */
-					athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * (count - 1U))), 4U, FALSE);
+					athrill_jit_load_host(b, TJ_T1, TJ_T0, thumb_jit_bias(b, jit->cur, 4U * (count - 1U)), 4U, FALSE);
 					athrill_jit_mov(b, TJ_CTX(fx, 4), TJ_T1);
 					athrill_jit_alu(b, ATHRILL_JIT_AND, TJ_T1, TJ_T1, athrill_jit_imm(0xF0000000LL));
 					athrill_jit_jump_if(b, ATHRILL_JIT_EQ, TJ_T1, athrill_jit_imm(0xF0000000LL), slow->start);
@@ -2308,7 +2396,7 @@ static std_bool thumb_jit_native_memory(ThumbJitState *jit, TargetCoreType *core
 				}
 				for (i = 0U, k = 0U; i < 15U; i++) {
 					if ((registers & (1U << i)) != 0U) {
-						athrill_jit_load_host(b, TJ_T1, TJ_T0, athrill_jit_imm(thumb_jit_bias(jit->cur, 4U * k)), 4U, FALSE);
+						athrill_jit_load_host(b, TJ_T1, TJ_T0, thumb_jit_bias(b, jit->cur, 4U * k), 4U, FALSE);
 						athrill_jit_mov(b, TJ_R(i), TJ_T1);
 						k++;
 					}
@@ -2480,7 +2568,7 @@ static AthrillJitCode *thumb_jit_translate(ThumbJitState *jit, TargetCoreType *c
 		athrill_jit_mov(b, TJ_CORE(reg.pc, 4), athrill_jit_imm((sint64)end_pc));
 		athrill_jit_mov(b, TJ_CORE(reg.next_pc, 4), athrill_jit_imm((sint64)end_pc));
 		if (!ends_with_it) {
-			thumb_jit_exit_to(b, end_pc);
+			thumb_jit_exit_to(jit, b, end_pc);
 		}
 	}
 	athrill_jit_exit(b);
@@ -2495,7 +2583,7 @@ static AthrillJitCode *thumb_jit_translate(ThumbJitState *jit, TargetCoreType *c
 		athrill_jit_label_place(b, taken_exits[i].label);
 		athrill_jit_mov(b, TJ_CORE(reg.pc, 4), athrill_jit_imm((sint64)taken_exits[i].target));
 		athrill_jit_mov(b, TJ_CORE(reg.next_pc, 4), athrill_jit_imm((sint64)taken_exits[i].target));
-		thumb_jit_exit_to(b, taken_exits[i].target);
+		thumb_jit_exit_to(jit, b, taken_exits[i].target);
 		athrill_jit_exit(b);
 	}
 	/* complete(): an error, an exception return, a synchronous exception (PC still the instruction's) */
@@ -2510,12 +2598,15 @@ static AthrillJitCode *thumb_jit_translate(ThumbJitState *jit, TargetCoreType *c
 	thumb_jit_checks(b, core, THUMB_JIT_OTHER);
 	athrill_jit_exit_if(b, ATHRILL_JIT_NE, TJ_CORE(reg.itstate, 4), athrill_jit_imm(0));
 	athrill_jit_mov(b, TJ_T0, TJ_CORE(reg.next_pc, 4));
-	athrill_jit_chain_indirect(b, TJ_T0);
-	athrill_jit_mov(b, TJ_CTX(indirect_miss, 8), athrill_jit_imm(1));
+	if (!jit->protected) {
+		athrill_jit_chain_indirect(b, TJ_T0);
+		athrill_jit_mov(b, TJ_CTX(indirect_miss, 8), athrill_jit_imm(1));
+	}
 	athrill_jit_exit(b);
 	athrill_jit_label_place(b, self_exit);
 	athrill_jit_mov(b, TJ_CTX(exit_kind, 4), athrill_jit_imm(THUMB_JIT_EXIT_SELF));
 	athrill_jit_exit(b);
+	core->context.decode_cache[(start >> 1) & (DECODE_CACHE_SIZE - 1U)].jit_bytes = (uint16)(pc - start);
 	*length_out = length;
 	return athrill_jit_builder_finish(b);
 }
@@ -2560,11 +2651,28 @@ static inline uint64 thumb_jit_run(ThumbJitState *jit, TargetCoreType *core, uin
 	uint64 done;
 
 	*err = STD_E_OK;
-	if (jit->clock == NULL) {
+	std_bool protected = (core->m.mpu_ctrl & ARM_M_MPU_ENABLE) != 0U;
+
+	if (jit->clock == NULL || protected != jit->protected) {
+		/* Static and protected blocks use different guards and exits. */
+		if (jit->clock != NULL) {
+			thumb_jit_code_changed(core);
+		}
+		jit->protected = protected;
 		jit->clock = clock;
-		/* plain memory for the native loads and stores: every RAM region (the stack's first), the code's ROM */
-		thumb_jit_find_rams(jit, core, core->reg.r[13]);
-		thumb_jit_find_region(core, &jit->rom, pc, FALSE);
+		memset(&jit->rom, 0, sizeof(jit->rom));
+		memset(jit->rams, 0, sizeof(jit->rams));
+		/* Plain memory for native loads and stores, with the stack first. */
+		if (protected) {
+			thumb_jit_protected_regions(jit, core);
+		}
+		else {
+			thumb_jit_find_rams(jit, core, core->reg.r[13]);
+			thumb_jit_find_region(core, &jit->rom, pc, FALSE);
+		}
+	}
+	else if (protected && jit->mpu_generation != core->context.mpu_generation) {
+		thumb_jit_protected_regions(jit, core);
 	}
 	if (core->m.priority_check && !core->m.pending_check) {
 		(void)thumb_priority_settled(core);	/* as execute_slow() would before the instruction */
@@ -2617,6 +2725,11 @@ static inline uint64 thumb_jit_run(ThumbJitState *jit, TargetCoreType *core, uin
 #ifdef ATHRILL_STM32_JIT_DIFF_TEST
 		jit->diff_stats.budget_fallbacks++;
 #endif
+		return 0U;
+	}
+	/* If a block straddles an execute boundary, the interpreter reaches
+	 * the first denied instruction with the preceding effects committed. */
+	if (protected && !memory_window_code_pointer(core, pc, e->jit_bytes)) {
 		return 0U;
 	}
 	code = (const AthrillJitCode *)e->jit_code;
@@ -2755,7 +2868,7 @@ const char *thumb_instruction_at(const TargetCoreType *core, uint32 address, uin
 {
 	*insn = 0U;
 	*length = 2U;
-	if (fetch(core, address, insn, length) != STD_E_OK) {
+	if (fetch(core, address, insn, length, FALSE) != STD_E_OK) {
 		return "(not readable)";
 	}
 	if (*length == 2U) {

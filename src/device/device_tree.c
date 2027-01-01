@@ -275,7 +275,17 @@ std_bool stm32_device_tree_build(CpuType *cpu)
 			stm32_device_tree_destroy(device);
 			return FALSE;
 		}
-		stm32_cpu_configure_nvic(cpu, num_irq, priority_bits);
+		uint32 mpu_regions = 8U;
+		if (athrill_device_target_node_u32(device->runtime, "arm,cortex-m7",
+				"athrill,num-mpu-regions", 0U, &mpu_regions) == 0 &&
+				mpu_regions != 8U && mpu_regions != 16U) {
+			printf("DEVICE_TREE_ERROR code=mpu node=arm,cortex-m7 property=athrill,num-mpu-regions "
+			       "reason=expected 8 or 16\n");
+			stm32_device_fail(device);
+			stm32_device_tree_destroy(device);
+			return FALSE;
+		}
+		stm32_cpu_configure_nvic(cpu, num_irq, priority_bits, mpu_regions);
 	}
 	if (athrill_machine_register_device_cleanup(device->machine, destroy_at_exit, device) != 0) {
 		printf("ERROR: can not register device tree cleanup\n");

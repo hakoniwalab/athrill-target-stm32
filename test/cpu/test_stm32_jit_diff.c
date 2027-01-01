@@ -7,6 +7,7 @@
 #include "target_cpu.h"
 #include "device.h"
 #include "memory_window.h"
+#include "mpu.h"
 #include "arm_common/arm_m_exception.h"
 #include "std_errno.h"
 #include "same_memory.h"
@@ -48,84 +49,14 @@ static std_bool holds(uint32 base, uint32 size, uint32 address, uint32 width)
 	return ((address - base) < size) && ((size - (address - base)) >= width);
 }
 
-uint8 *memory_window_lookup(TargetCoreType *core, uint32 address, uint32 size)
-{
-	MemoryWindowType found;
-	MemoryWindowType *memory_windows = core->context.memory_windows;
-
-	if (holds(RAM_BASE, RAM_SIZE, address, size)) {
-		found.start = RAM_BASE;
-		found.size = RAM_SIZE;
-		found.data = active_ram;
-		found.writable = TRUE;
-	} else if (holds(ROM_BASE, ROM_SIZE, address, size)) {
-		found.start = ROM_BASE;
-		found.size = ROM_SIZE;
-		found.data = rom;
-		found.writable = FALSE;
-	} else {
-		return NULL;
-	}
-	memory_windows[1] = memory_windows[0];
-	memory_windows[0] = found;
-	return &found.data[address - found.start];
-}
-
-std_bool memory_window_region(const TargetCoreType *core, uint32 address, MemoryWindowType *region)
-{
-	(void)core;
-	if (holds(RAM_BASE, RAM_SIZE, address, 1U)) {
-		region->start = RAM_BASE;
-		region->size = RAM_SIZE;
-		region->data = active_ram;
-		region->writable = TRUE;
-		return TRUE;
-	}
-	if (holds(ROM_BASE, ROM_SIZE, address, 1U)) {
-		region->start = ROM_BASE;
-		region->size = ROM_SIZE;
-		region->data = rom;
-		region->writable = FALSE;
-		return TRUE;
-	}
-	return FALSE;
-}
-
-uint32 memory_window_regions(const TargetCoreType *core, MemoryWindowType *regions, uint32 max)
-{
-	(void)core;
-	uint32 n = 0U;
-
-	if (n < max) {
-		regions[n].start = RAM_BASE;
-		regions[n].size = RAM_SIZE;
-		regions[n].data = active_ram;
-		regions[n].writable = TRUE;
-		n++;
-	}
-	if (n < max) {
-		regions[n].start = ROM_BASE;
-		regions[n].size = ROM_SIZE;
-		regions[n].data = rom;
-		regions[n].writable = FALSE;
-		n++;
-	}
-	return n;
-}
-
-uint8 *memory_window_code_lookup(TargetCoreType *core, uint32 address, uint32 size)
-{
-	MemoryWindowType *window = &core->context.memory_code_window;
-
-	if (!holds(ROM_BASE, ROM_SIZE, address, size)) {
-		return NULL;
-	}
-	window->start = ROM_BASE;
-	window->size = ROM_SIZE;
-	window->data = rom;
-	window->writable = FALSE;
-	return &rom[address - ROM_BASE];
-}
+MpuAddressRegionOperationType default_memory_operation;
+static MpuAddressRegionType regions[] = {
+	{.type = GLOBAL_MEMORY, .start = RAM_BASE, .size = RAM_SIZE,
+	 .mask = MPU_ADDRESS_REGION_MASK_ALL, .ops = &default_memory_operation},
+	{.type = READONLY_MEMORY, .start = ROM_BASE, .size = ROM_SIZE, .data = rom,
+	 .mask = MPU_ADDRESS_REGION_MASK_ALL, .ops = &default_memory_operation},
+};
+static MpuAddressMapType map = {.dynamic_map_num = 2U, .dynamic_map = regions};
 
 static const uint64 *device_clock;	/* the run's clock, for the clock device at DEVICE_ADDR + 4 */
 
@@ -243,6 +174,7 @@ static void init_core(TargetCoreType *core, uint32 pc)
 
 	memset(core, 0, sizeof(*core));
 	core->context.halt = &halt;
+	core->context.mpu = &map;
 	core->context.device = &test_device;
 	core->context.decode_cache = cache_owner.context.decode_cache;
 	core->context.exec_fast = TRUE;
@@ -295,7 +227,7 @@ static ThumbJitDiffStats run_pair(const char *name, const TargetCoreType *initia
 	thumb_jit_diff_reset();
 	thumb_invalidate_code(&cache_owner, ROM_BASE, ROM_SIZE);
 	thumb_jit_diff_set_enabled(FALSE);
-	active_ram = ram_a;
+	regions[0].data = active_ram = ram_a;
 	test_device.accessed = FALSE;
 	device_value = 0x13579BDFU;
 	device_writes = 0U;
@@ -304,7 +236,7 @@ static ThumbJitDiffStats run_pair(const char *name, const TargetCoreType *initia
 	dva = device_value;
 	dwa = device_writes;
 	thumb_jit_diff_set_enabled(TRUE);
-	active_ram = ram_b;
+	regions[0].data = active_ram = ram_b;
 	test_device.accessed = FALSE;
 	device_value = 0x13579BDFU;
 	device_writes = 0U;
@@ -1157,12 +1089,12 @@ static void persistent_call(PersistentPair *pair, const char *name, uint64 budge
 	uint64 xa = 0U, xb = 0U;
 
 	thumb_jit_diff_set_enabled(FALSE);
-	active_ram = ram_a; test_device.accessed = FALSE;
+	regions[0].data = active_ram = ram_a; test_device.accessed = FALSE;
 	device_value = 0x13579BDFU; device_writes = 0U;
 	device_clock = &pair->ca;
 	ea = thumb_execute_run(&pair->a, budget, &pair->ca, &xa);
 	thumb_jit_diff_set_enabled(TRUE);
-	active_ram = ram_b; test_device.accessed = FALSE;
+	regions[0].data = active_ram = ram_b; test_device.accessed = FALSE;
 	device_value = 0x13579BDFU; device_writes = 0U;
 	device_clock = &pair->cb;
 	eb = thumb_execute_run(&pair->b, budget, &pair->cb, &xb);
@@ -1726,6 +1658,171 @@ static void test_random(uint32 threshold, uint32 calls, uint32 longest)
 		(unsigned long long)called_seen);
 }
 
+static void test_mpu_blocks(void)
+{
+	const uint32 base = CODE_BASE + 0x600U;
+	const uint32 guard = RAM_BASE + 0x200U;
+	TargetCoreType core;
+	PersistentPair pair;
+	ThumbJitDiffStats stats;
+
+	init_core(&core, base);
+	ArmMMPUReset(&core.m, 8U);
+	core.m.mpu_ctrl = 1U;
+	core.m.mpu_rbar[0] = ROM_BASE;
+	core.m.mpu_rasr[0] = 0x0600001BU;
+	core.m.mpu_rbar[1] = RAM_BASE;
+	core.m.mpu_rasr[1] = 0x13000017U;
+	core.m.mpu_rbar[2] = guard;
+	core.m.mpu_rasr[2] = 0x10000009U;
+	core.m.enabled[4] = 1U;
+	core.reg.r[6] = guard - 8U;
+	put_insn32(base, 0xE9C60100U);	/* STRD r0, r1, [r6] */
+	put_insn32(base + 4U, 0xE9D62300U);	/* LDRD r2, r3, [r6] */
+	put16(base + 8U, 0xB403U);	/* PUSH {r0,r1} */
+	put16(base + 10U, 0xBC03U);	/* POP {r0,r1} */
+	put_b(base + 12U, base);
+	persistent_begin(&pair, &core);
+	persistent_call(&pair, "MPU multiple warm", 5U);
+	persistent_call(&pair, "MPU multiple native", 5U);
+	thumb_jit_diff_get_stats(&stats);
+	for (uint32 i = 0; i < THUMB_JIT_DIFF_MEMORY_COUNT; i++) {
+		if (!stats.memory_native_class[i]) {
+			printf("FAIL MPU native memory class %u\n", i);
+			failures++;
+		}
+	}
+	pair.a.reg.r[6] = pair.b.reg.r[6] = guard - 4U;
+	persistent_call(&pair, "MPU partial STRD", 5U);
+	if (pair.a.m.mmfar != guard || pair.a.m.cfsr != 0x82U) {
+		printf("FAIL MPU partial STRD fault\n");
+		failures++;
+	}
+
+	/* A cached block spans a newly XN second halfword. */
+	put16(base + 28U, mov_i(0U, 99U));
+	put_insn32(base + 30U, 0xF04F014DU);
+	put_b(base + 34U, base + 28U);
+	core.reg.pc = base + 28U;
+	persistent_begin(&pair, &core);
+	persistent_call(&pair, "MPU wide warm", 3U);
+	persistent_call(&pair, "MPU wide native", 3U);
+	pair.a.m.mpu_rbar[3] = pair.b.m.mpu_rbar[3] = base + 32U;
+	pair.a.m.mpu_rasr[3] = pair.b.m.mpu_rasr[3] = 0x16000009U;
+	memory_window_invalidate(&pair.a);
+	memory_window_invalidate(&pair.b);
+	pair.a.reg.r[0] = pair.b.reg.r[0] = 0U;
+	pair.a.reg.r[1] = pair.b.reg.r[1] = 0U;
+	persistent_call(&pair, "MPU wide denied", 3U);
+	if (pair.a.reg.r[0] != 99U || pair.a.reg.r[1] != 0U || pair.a.m.cfsr != 1U) {
+		printf("FAIL MPU wide fetch fault\n");
+		failures++;
+	}
+
+	/* A literal read uses data permission, even in a cached block. */
+	put16(base, 0x4807U);
+	put_b(base + 2U, base);
+	put32(base + 32U, 0x12345678U);
+	core.reg.pc = base;
+	persistent_begin(&pair, &core);
+	persistent_call(&pair, "MPU literal warm", 2U);
+	persistent_call(&pair, "MPU literal native", 2U);
+	pair.a.m.mpu_rbar[3] = pair.b.m.mpu_rbar[3] = base + 32U;
+	pair.a.m.mpu_rasr[3] = pair.b.m.mpu_rasr[3] = 0x10000009U;
+	memory_window_invalidate(&pair.a);
+	memory_window_invalidate(&pair.b);
+	persistent_call(&pair, "MPU literal denied", 2U);
+	if (pair.a.m.mmfar != base + 32U || pair.a.m.cfsr != 0x82U) {
+		printf("FAIL MPU literal fault\n");
+		failures++;
+	}
+}
+
+/* Keep the same translated code while changing the guard and the caller. */
+static void test_mpu(void)
+{
+	const uint32 base = CODE_BASE + 0x300U;
+	const uint32 guard = RAM_BASE + 0x200U;
+	const uint64 seed = random_state;
+	TargetCoreType core;
+	PersistentPair pair;
+	ThumbJitDiffStats before, after;
+	uint32 i;
+	uint32 denied = 0U;
+	uint32 fetched = 0U;
+	uint32 native = 0U;
+
+	put16(base, ldr_i(0U, 6U, 0U));
+	put16(base + 2U, add_i8(0U, 1U));
+	put16(base + 4U, str_i(0U, 6U, 0U));
+	put16(base + 6U, ldr_i(1U, 6U, 1U));
+	put_b(base + 8U, base);
+	put32(ROM_BASE + 16U, CODE_BASE + 0x401U);
+	put16(CODE_BASE + 0x400U, 0xE7FEU);
+	init_core(&core, base);
+	ArmMMPUReset(&core.m, 8U);
+	core.m.mpu_ctrl = 1U;
+	core.m.mpu_rbar[0] = ROM_BASE;
+	core.m.mpu_rasr[0] = 0x0600001BU;
+	core.m.mpu_rbar[1] = RAM_BASE;
+	core.m.mpu_rasr[1] = 0x13000017U;
+	core.m.enabled[4] = 1U;
+	core.reg.r[6] = guard;
+	thumb_jit_diff_set_threshold(0U);
+	persistent_begin(&pair, &core);
+	persistent_call(&pair, "MPU warm", 5U);
+	thumb_jit_diff_get_stats(&after);
+	persistent_call(&pair, "MPU native", 5U);
+	thumb_jit_diff_get_stats(&before);
+	if (before.memory_native_class[THUMB_JIT_DIFF_MEMORY_LOAD] != after.memory_native_class[THUMB_JIT_DIFF_MEMORY_LOAD] + 2U ||
+		before.memory_native_class[THUMB_JIT_DIFF_MEMORY_STORE] != after.memory_native_class[THUMB_JIT_DIFF_MEMORY_STORE] + 1U) {
+		printf("FAIL MPU warm block did not use native loads and stores\n");
+		failures++;
+	}
+	for (i = 0U; i < 1000U; i++) {
+		uint32 ap = (random32() >> 16) & 7U;
+		uint32 srd = random32() & 0xFF00U;
+		uint32 attr = 0x1000000FU | (ap << 24) | srd;
+		uint32 addr = guard + (random32() & 63U) - 16U;
+		uint32 control = (random32() >> 16) & 1U;
+		uint32 code = (i % 9U == 0U) ? 0x16000009U : 0U;
+		char label[120];
+
+		/* Preserve the warmed decode cache and translated blocks. */
+		core.context.mpu_generation = pair.b.context.mpu_generation;
+		memory_window_invalidate(&core);
+		pair.a = core;
+		pair.b = core;
+		pair.a.m.control = pair.b.m.control = control;
+		pair.a.m.mpu_rbar[2] = pair.b.m.mpu_rbar[2] = guard;
+		pair.a.m.mpu_rasr[2] = pair.b.m.mpu_rasr[2] = attr;
+		pair.a.m.mpu_rbar[3] = pair.b.m.mpu_rbar[3] = base;
+		pair.a.m.mpu_rasr[3] = pair.b.m.mpu_rasr[3] = code;
+		pair.a.reg.r[6] = pair.b.reg.r[6] = addr;
+		snprintf(label, sizeof(label), "MPU %u attr=%08x addr=%08x control=%u code=%x", i, attr, addr, control, code);
+		persistent_call(&pair, label, 5U);
+		if (pair.a.m.cfsr & ARM_M_MMFSR_DACCVIOL) {
+			denied++;
+		}
+		if (pair.a.m.cfsr & ARM_M_MMFSR_IACCVIOL) {
+			fetched++;
+		}
+		thumb_jit_diff_get_stats(&after);
+		if (after.memory_native > before.memory_native) {
+			native++;
+		}
+		before.memory_native = after.memory_native;
+	}
+	checks++;
+	if (!denied || !fetched || !native || after.translated != before.translated ||
+		after.cache_flushes != before.cache_flushes || !after.memory_native_class[THUMB_JIT_DIFF_MEMORY_STORE]) {
+		printf("FAIL MPU coverage or unnecessary translation\n");
+		failures++;
+	}
+	printf("MPU seed=%016llx settings=1000 native=%u denied=%u fetch=%u translations=%llu\n",
+		(unsigned long long)seed, native, denied, fetched, (unsigned long long)after.translated);
+}
+
 int main(void)
 {
 	thumb_init_decode_cache(&cache_owner);
@@ -1755,6 +1852,8 @@ int main(void)
 	test_threshold();
 	test_random(0U, 4U, 16U);
 	test_random(2U, 8U, 100U);	/* cold, hot and half-run blocks, at any budget */
+	test_mpu();
+	test_mpu_blocks();
 	printf("memory cases: %llu native=%llu called=%llu\n", (unsigned long long)memory_cases,
 		(unsigned long long)memory_native_cases, (unsigned long long)memory_called_cases);
 	printf("stm32-jit-diff: %llu comparisons, %d failures\n", (unsigned long long)checks, failures);

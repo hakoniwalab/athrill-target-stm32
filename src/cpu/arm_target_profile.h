@@ -5,7 +5,7 @@
  * Exceptions are the M profile's model (athrill-arm-common arm_m_exception.h,
  * state in core->m): thumb_execute takes them between instructions. Data bus
  * errors are precise BusFaults with BFAR, and required-alignment violations
- * are UsageFaults. The MPU remains unmodelled.
+ * are UsageFaults. PMSAv7 denials are precise MemManage faults.
  */
 #ifndef ATHRILL_STM32_ARM_TARGET_PROFILE_H
 #define ATHRILL_STM32_ARM_TARGET_PROFILE_H
@@ -17,6 +17,11 @@
 #include "std_errno.h"
 #include "arm_common/arm_types.h"
 #include "arm_common/arm_helpers.h"
+
+#define ARM_M_MPU_CHANGED(core) memory_window_invalidate(core)
+/* Vectors bypass the MPU. Lazy writes have already used FPCCR.USER. */
+#define ARM_M_VECTOR_READ(core, addr, value) bus_get_data32((core)->core_id, addr, value)
+#define ARM_M_LAZY_WRITE(core, addr, value) bus_put_data32((core)->core_id, addr, value)
 
 static inline uint32 ArmR(const TargetCoreType *core, uint32 n)
 {
@@ -120,6 +125,16 @@ static inline Std_ReturnType ArmRecordDataBusFault(TargetCoreType *core, Std_Ret
 	return err;
 }
 
+/* A miss can be a device, a denied transfer or a span across two windows. */
+static inline bool ArmDataAllowed(TargetCoreType *core, uint32 address, uint32 size, bool privileged, uint32 access)
+{
+	if (ArmMMPUAllows(&core->m, address, size, privileged, access)) {
+		return TRUE;
+	}
+	ArmMMPUDataFault(&core->m, address);
+	return FALSE;
+}
+
 /*
  * MemU[]: Armv7-M allows unaligned word and halfword accesses to normal
  * memory. Plain memory is read and written in the host memory directly
@@ -146,6 +161,10 @@ static inline Std_ReturnType ArmMemU_R(TargetCoreType *core, uint32 address, uin
 			*value = *p;
 		}
 		return STD_E_OK;
+	}
+	if (!ArmDataAllowed(core, address, size, core->m.handler_mode ||
+		!(core->m.control & ARM_M_CONTROL_NPRIV), ARM_M_MPU_READ)) {
+		return STD_E_PERM;
 	}
 	if ((address & (size - 1U)) == 0U) {
 		if (size == 1U) {
@@ -197,6 +216,10 @@ static inline Std_ReturnType ArmMemU_W(TargetCoreType *core, uint32 address, uin
 		}
 		return STD_E_OK;
 	}
+	if (!ArmDataAllowed(core, address, size, core->m.handler_mode ||
+		!(core->m.control & ARM_M_CONTROL_NPRIV), ARM_M_MPU_WRITE)) {
+		return STD_E_PERM;
+	}
 	if ((address & (size - 1U)) == 0U) {
 		if (size == 1U) {
 			err = bus_put_data8(core->core_id, address, (uint8)value);
@@ -237,14 +260,20 @@ static inline Std_ReturnType ArmMemA_W(TargetCoreType *core, uint32 address, uin
 	return ArmMemU_W(core, address, size, value);
 }
 
-/* MemU_unpriv[]: without an MPU, unprivileged accesses are ordinary ones. */
+/* MemU_unpriv[] uses user permissions even in a handler. */
 static inline Std_ReturnType ArmMemU_unpriv_R(TargetCoreType *core, uint32 address, uint32 size, uint32 *value)
 {
+	if (!ArmDataAllowed(core, address, size, FALSE, ARM_M_MPU_READ)) {
+		return STD_E_PERM;
+	}
 	return ArmMemU_R(core, address, size, value);
 }
 
 static inline Std_ReturnType ArmMemU_unpriv_W(TargetCoreType *core, uint32 address, uint32 size, uint32 value)
 {
+	if (!ArmDataAllowed(core, address, size, FALSE, ARM_M_MPU_WRITE)) {
+		return STD_E_PERM;
+	}
 	return ArmMemU_W(core, address, size, value);
 }
 
