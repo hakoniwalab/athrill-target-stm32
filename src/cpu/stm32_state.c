@@ -61,6 +61,13 @@ static void exceptions(ArmMStateType *m, const AthrillStateIo *io)
 	ATHRILL_STATE_U32(io, m, fpccr, UINT32_MAX);
 	ATHRILL_STATE_U32(io, m, fpcar, UINT32_MAX);
 	ATHRILL_STATE_U32(io, m, fpdscr, UINT32_MAX);
+	ATHRILL_STATE_U32(io, m, mmfar, UINT32_MAX);
+	ATHRILL_STATE_U32(io, m, mpu_ctrl, 7U);
+	ATHRILL_STATE_U32(io, m, mpu_rnr, 255U);
+	for (uint32 i = 0; i < m->mpu_regions; i++) {
+		ATHRILL_STATE_U32(io, m, mpu_rbar[i], UINT32_MAX);
+		ATHRILL_STATE_U32(io, m, mpu_rasr[i], ARM_M_MPU_RASR_MASK);
+	}
 }
 
 void stm32_core_state(TargetCoreType *core, Stm32DeviceState *device, const AthrillStateIo *io)

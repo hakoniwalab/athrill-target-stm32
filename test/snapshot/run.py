@@ -33,10 +33,12 @@ def word(data, offset):
 def inspect(path, hits):
     manifest = json.loads((path / "snapshot.json").read_text())
     part = next(p for p in manifest["machines"][0]["parts"] if p["kind"] == "cpu")
-    assert (part["type"], part["version"]) == ("stm32", 1)
+    assert (part["type"], part["version"]) == ("stm32", 2)
     cpu = (path / part["file"]).read_bytes()
     # Rows 1–5 occupy 255 bytes. Row 6 has four bytes per exception.
-    assert len(cpu) == 255 + 4 * 512 + 98
+    # Version 2 adds MMFAR, CTRL, RNR and eight RBAR/RASR pairs.
+    mpu_bytes = 12 + 8 * 8
+    assert len(cpu) == 255 + 4 * 512 + 98 + mpu_bytes
     scb = 255 + 4 * 512
     if word(cpu, scb + 32) & 1:
         hits.add("lazy FP")
@@ -50,7 +52,7 @@ def inspect(path, hits):
         hits.add("WFI")
     if cpu[207]:
         hits.add("exclusive")
-    csr = word(cpu, scb + 45)
+    csr = word(cpu, scb + 45 + mpu_bytes)
     if csr & 1:
         hits.add("direct" if csr & 4 else "divided")
     ram = (path / "0/20000000.mem").read_bytes()

@@ -4,6 +4,9 @@
 with an aircraft in the same process, the aircraft. Any number of runs can then start at that moment, instead of
 booting and climbing again.
 
+The STM32 CPU part version 2 includes the MPU registers and MMFAR. Version
+1 snapshots require the earlier target. Restoring drops the cached windows.
+
 **It works for Pixhawk 4 and Pixhawk 6C, and the file format can change.** The options, the rules and what a snapshot
 contains are in Athrill's [Snapshots](https://github.com/toppers/athrill/blob/master/docs/snapshot.md).
 
