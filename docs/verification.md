@@ -128,12 +128,12 @@ skip off). To enable the JIT and tick skip in the fast runs, append the two
 `athrill-target-stm32/examples/px4-sih/device_config.txt`.
 
 The script prints the comparison as it goes. With `--step-a` it ends like
-this (macOS arm64, the v0.5.0 `athrill3`):
+this (macOS arm64):
 
 ```text
 A. determinism: 2 runs fast, 1 run strict, in parallel
-  [PASS] fast1 = fast2: F-RAM, SD card image and normalized console identical (2904813819 instructions)
-  [PASS] fast1 = strict: F-RAM, SD card image and normalized console identical (2904813819 instructions)
+  [PASS] fast1 = fast2: F-RAM, SD card image and normalized console identical (2904813871 instructions)
+  [PASS] fast1 = strict: F-RAM, SD card image and normalized console identical (2904813871 instructions)
 ...
 console check: every error and warning is explained
 STEP A PASS
@@ -181,7 +181,7 @@ INFO  [commander] Disarmed by landing
 and the instruction count Athrill prints to `stderr.txt` at exit:
 
 ```text
-SAMPLES halted=0 steps=2904813819
+SAMPLES halted=0 steps=2904813871
 ```
 
 To extract and compare two ULogs using the SD image tool:
@@ -216,11 +216,11 @@ of its file. The option defaults to off.
 | Release reference | Value |
 | --- | --- |
 | `px4_fmu-v5_default.elf` SHA-256 | `f8a78a13f3a545305cce45eeef677e4d436325ee6a6065b1753c387283f3d05e` |
-| Executed instructions | 2,904,813,819 |
+| Executed instructions | 2,904,813,871 |
 | Whole SD card image SHA-256 | `fdf844face8f088aa1d600fb4b794c5dbe6e9aead36cce465859aeff43b4dc1b` |
 | Extracted ULog SHA-256 | `c8ad46d873743959c4954bfeff4a6d6215af7054c58ed0ea557e730fd1d06a22` |
 | F-RAM SHA-256 | `44e8812fac951efba3852303948d8e6d8330cb1297c530fc22b913e924646325` |
-| Normalized console SHA-256 | `0ffcb425db7d1a40ce0e2c1d0684ee8b7d7a5f38fab4bed8aa49af256bad0fe5` |
+| Normalized console SHA-256 | `1e61253580f9a999f630895f78ab2342b198d959f92cb373abe64e852fd2e9b2` |
 
 Step D reads these references from the `PUBLISHED_*` constants in
 [verify.sh](../examples/px4-sih/verify/verify.sh). A locally rebuilt PX4
