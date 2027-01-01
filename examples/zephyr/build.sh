@@ -115,12 +115,13 @@ for board in $BOARDS; do
 	mimxrt1064_evk)
 		build $board hello_world samples/hello_world
 		build $board echo_bot samples/drivers/uart/echo_bot
-		UART=tests/drivers/uart
-		build $board uart_basic_api $UART/uart_basic_api
-		build $board uart_basic_api_poll $UART/uart_basic_api -DCONF_FILE=prj_poll.conf
-		build $board uart_basic_api_shell $UART/uart_basic_api -DCONF_FILE=prj_shell.conf
-		build $board uart_interrupt_api $UART/uart_interrupt_api
-		build $board uart_elementary $UART/uart_elementary \
+		# The tests are built with assertions. One of them finds that Athrill has no memory protection unit.
+		UART=tests/drivers/uart MPU=-DCONFIG_ARM_MPU=n
+		build $board uart_basic_api $UART/uart_basic_api $MPU
+		build $board uart_basic_api_poll $UART/uart_basic_api $MPU -DCONF_FILE=prj_poll.conf
+		build $board uart_basic_api_shell $UART/uart_basic_api $MPU -DCONF_FILE=prj_shell.conf
+		build $board uart_interrupt_api $UART/uart_interrupt_api $MPU
+		build $board uart_elementary $UART/uart_elementary $MPU \
 			-DEXTRA_DTC_OVERLAY_FILE=/examples/mimxrt1064_evk-loopback.overlay ;;
 	*)
 		for sample in hello_world synchronization philosophers; do
