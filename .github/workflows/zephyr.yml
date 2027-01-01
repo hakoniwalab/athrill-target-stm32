@@ -1,0 +1,26 @@
+# Builds Zephyr's applications for NXP's i.MX RT1064 board with
+# examples/zephyr/build.sh and keeps the ELFs as an artifact.
+name: zephyr
+
+on:
+  push:
+    branches: [feat/zephyr-nxp-uart]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        run: examples/zephyr/build.sh mimxrt1064_evk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zephyr-mimxrt1064_evk
+          path: examples/zephyr/work/elf
+          if-no-files-found: error
+          retention-days: 14

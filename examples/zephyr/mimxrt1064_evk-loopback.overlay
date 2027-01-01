@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: MIT */
+/* Zephyr's uart_elementary test on LPUART3, which receives what it sends. */
+dut: &lpuart3 {
+	current-speed = <115200>;
+	nxp,loopback;
+	status = "okay";
+};
