@@ -44,8 +44,12 @@ case " $BOARDS " in
 		git -C "$NXP" config remote.origin.promisor true
 		git -C "$NXP" config remote.origin.partialclonefilter blob:none
 		SDKNG=mcux/mcux-sdk-ng
-		git -C "$NXP" sparse-checkout set zephyr dts/nxp/imxrt/imxrt10xx $SDKNG/arch $SDKNG/cmake $SDKNG/components \
-			$SDKNG/drivers $SDKNG/devices/RT/RT1060 $SDKNG/devices/RT/RT1064 $SDKNG/devices/RT/periph
+		# of the middleware only the files for CMake, which reads them in every build
+		git -C "$NXP" sparse-checkout set --no-cone '/*' '!/*/' '/mcux/*' '!/mcux/*/' /zephyr/ /dts/nxp/imxrt/imxrt10xx/ \
+			"/$SDKNG/*" "!/$SDKNG/*/" /$SDKNG/arch/ /$SDKNG/cmake/ /$SDKNG/components/ /$SDKNG/drivers/ /$SDKNG/devices/arm/ \
+			"/$SDKNG/devices/RT/*" "!/$SDKNG/devices/RT/*/" /$SDKNG/devices/RT/periph/ /$SDKNG/devices/RT/RT1060/ \
+			/$SDKNG/devices/RT/RT1064/ /$SDKNG/devices/RT/RT1050/MIMXRT1052/drivers/flexram/ \
+			"/$SDKNG/middleware/usb/**/CMakeLists.txt" /mcux/middleware/CMakeLists.txt
 		git -C "$NXP" fetch -q --depth 1 --filter=blob:none origin "$(rev hal_nxp)"
 		git -C "$NXP" checkout -q FETCH_HEAD
 	fi
