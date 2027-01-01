@@ -31,11 +31,14 @@ static inline int thumb_popcount(uint32 value)
 #define thumb_popcount(value) __builtin_popcount(value)
 #endif
 
-static Std_ReturnType fetch(const TargetCoreType *core, uint32 address, uint32 *insn, uint32 *length)
+static Std_ReturnType fetch(const TargetCoreType *core, uint32 address, uint32 *insn, uint32 *length, bool execute)
 {
 	uint16 hw1;
 	uint16 hw2;
 
+	if (execute && !ArmMMPUAllows(&core->m, address, 2U, ArmMPrivileged(&core->m), ARM_M_MPU_EXEC)) {
+		return STD_E_PERM;
+	}
 	if (bus_get_data16(core->core_id, address, &hw1) != STD_E_OK) {
 		return STD_E_SEGV;
 	}
@@ -43,6 +46,9 @@ static Std_ReturnType fetch(const TargetCoreType *core, uint32 address, uint32 *
 		*insn = hw1;
 		*length = 2U;
 		return STD_E_OK;
+	}
+	if (execute && !ArmMMPUAllows(&core->m, address + 2U, 2U, ArmMPrivileged(&core->m), ARM_M_MPU_EXEC)) {
+		return STD_E_PERM;
 	}
 	if (bus_get_data16(core->core_id, address + 2U, &hw2) != STD_E_OK) {
 		return STD_E_SEGV;
@@ -267,6 +273,9 @@ static inline const ThumbDecodedType *decoded_at(TargetCoreType *core, uint32 pc
 
 	if (e->pc == pc) {
 		if (e->rom) {
+			if ((core->m.mpu_ctrl & ARM_M_MPU_ENABLE) && !memory_window_code_pointer(core, pc, e->length)) {
+				return NULL;
+			}
 			return e;
 		}
 		p = memory_window_code_pointer(core, pc, e->length);
@@ -313,6 +322,10 @@ COLD_PATH static Std_ReturnType complete(TargetCoreType *core, Std_ReturnType er
 		/* UNDEFINED (no executor, or an UNDEFINED case of an encoding): UsageFault UNDEFINSTR */
 		core->m.cfsr |= ARM_M_UFSR_UNDEFINSTR << 16;
 		return take(core, ArmMTakeSynchronous(core, ARM_M_EXC_USAGEFAULT, core->reg.pc));
+	}
+	if (err == STD_E_PERM) {
+		core->access_fault = TRUE;
+		return take(core, ArmMTakeSynchronous(core, ARM_M_EXC_MEMMANAGE, core->reg.pc));
 	}
 	if (err == STD_E_SEGV) {
 		core->access_fault = TRUE;
@@ -391,7 +404,11 @@ COLD_PATH static Std_ReturnType execute_slow(TargetCoreType *core)
 		}
 		return complete(core, err);
 	}
-	err = fetch(core, core->reg.pc, &insn, &length);
+	err = fetch(core, core->reg.pc, &insn, &length, TRUE);
+	if (err == STD_E_PERM) {
+		core->access_fault = TRUE;
+		return take(core, ArmMInstructionFault(core, core->reg.pc));
+	}
 	if (err != STD_E_OK) {
 		core->access_fault = TRUE;
 		/* An instruction fetch from an unmapped address is a bus error
@@ -2721,7 +2738,7 @@ Std_ReturnType thumb_execute_run(TargetCoreType *core, uint64 max_clocks, uint64
 		if (jit_mode < 0) {
 			jit_mode = thumb_jit_read_mode(jit);
 		}
-		if (jit_mode == 1) {
+		if (jit_mode == 1 && !(core->m.mpu_ctrl & ARM_M_MPU_ENABLE)) {
 			uint64 done = thumb_jit_run(jit, core, max_clocks - n, clock, &err);
 
 			if (done != 0U) {
@@ -2755,7 +2772,7 @@ const char *thumb_instruction_at(const TargetCoreType *core, uint32 address, uin
 {
 	*insn = 0U;
 	*length = 2U;
-	if (fetch(core, address, insn, length) != STD_E_OK) {
+	if (fetch(core, address, insn, length, FALSE) != STD_E_OK) {
 		return "(not readable)";
 	}
 	if (*length == 2U) {

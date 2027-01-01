@@ -28,5 +28,5 @@ void stm32_device_request_system_reset(Stm32DeviceState *device);
 std_bool stm32_intc_irq_active(TargetCoreType *core, uint32 intno);
 int stm32_intc_raise_intr(TargetCoreType *core, uint32 intno);
 /* The NVIC of the board (lines, priority bits), from its Devicetree. */
-void stm32_cpu_configure_nvic(CpuType *cpu, uint32 num_irq, uint32 priority_bits);
+void stm32_cpu_configure_nvic(CpuType *cpu, uint32 num_irq, uint32 priority_bits, uint32 mpu_regions);
 #endif

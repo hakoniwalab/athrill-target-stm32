@@ -4,13 +4,22 @@
  * fetch remembers its own region (the code window), data accesses the last
  * two they used (data in RAM, constants in flash), so neither evicts the
  * other's; an access inside one goes to the host memory without the bus and
- * the MPU's region search. Device registers and anything else take the bus
+ * the bus map search. Device registers and anything else take the bus
  * as before.
  */
 #ifndef ATHRILL_STM32_MEMORY_WINDOW_H
 #define ATHRILL_STM32_MEMORY_WINDOW_H
 
 #include "target_cpu.h"
+#include "arm_common/arm_m_mpu.h"
+
+static inline void memory_window_invalidate(TargetCoreType *core)
+{
+	core->context.memory_windows[0].size = 0U;
+	core->context.memory_windows[1].size = 0U;
+	core->context.memory_code_window.size = 0U;
+	core->context.mpu_generation++;
+}
 
 /* The memory region holding [addr, addr + size) in a window, or NULL; it becomes window 0. */
 uint8 *memory_window_lookup(TargetCoreType *core, uint32 addr, uint32 size);

@@ -7,6 +7,7 @@
 #include "target_cpu.h"
 #include "device.h"
 #include "memory_window.h"
+#include "mpu.h"
 #include "arm_common/arm_m_exception.h"
 #include "std_errno.h"
 #include "same_memory.h"
@@ -48,84 +49,14 @@ static std_bool holds(uint32 base, uint32 size, uint32 address, uint32 width)
 	return ((address - base) < size) && ((size - (address - base)) >= width);
 }
 
-uint8 *memory_window_lookup(TargetCoreType *core, uint32 address, uint32 size)
-{
-	MemoryWindowType found;
-	MemoryWindowType *memory_windows = core->context.memory_windows;
-
-	if (holds(RAM_BASE, RAM_SIZE, address, size)) {
-		found.start = RAM_BASE;
-		found.size = RAM_SIZE;
-		found.data = active_ram;
-		found.writable = TRUE;
-	} else if (holds(ROM_BASE, ROM_SIZE, address, size)) {
-		found.start = ROM_BASE;
-		found.size = ROM_SIZE;
-		found.data = rom;
-		found.writable = FALSE;
-	} else {
-		return NULL;
-	}
-	memory_windows[1] = memory_windows[0];
-	memory_windows[0] = found;
-	return &found.data[address - found.start];
-}
-
-std_bool memory_window_region(const TargetCoreType *core, uint32 address, MemoryWindowType *region)
-{
-	(void)core;
-	if (holds(RAM_BASE, RAM_SIZE, address, 1U)) {
-		region->start = RAM_BASE;
-		region->size = RAM_SIZE;
-		region->data = active_ram;
-		region->writable = TRUE;
-		return TRUE;
-	}
-	if (holds(ROM_BASE, ROM_SIZE, address, 1U)) {
-		region->start = ROM_BASE;
-		region->size = ROM_SIZE;
-		region->data = rom;
-		region->writable = FALSE;
-		return TRUE;
-	}
-	return FALSE;
-}
-
-uint32 memory_window_regions(const TargetCoreType *core, MemoryWindowType *regions, uint32 max)
-{
-	(void)core;
-	uint32 n = 0U;
-
-	if (n < max) {
-		regions[n].start = RAM_BASE;
-		regions[n].size = RAM_SIZE;
-		regions[n].data = active_ram;
-		regions[n].writable = TRUE;
-		n++;
-	}
-	if (n < max) {
-		regions[n].start = ROM_BASE;
-		regions[n].size = ROM_SIZE;
-		regions[n].data = rom;
-		regions[n].writable = FALSE;
-		n++;
-	}
-	return n;
-}
-
-uint8 *memory_window_code_lookup(TargetCoreType *core, uint32 address, uint32 size)
-{
-	MemoryWindowType *window = &core->context.memory_code_window;
-
-	if (!holds(ROM_BASE, ROM_SIZE, address, size)) {
-		return NULL;
-	}
-	window->start = ROM_BASE;
-	window->size = ROM_SIZE;
-	window->data = rom;
-	window->writable = FALSE;
-	return &rom[address - ROM_BASE];
-}
+MpuAddressRegionOperationType default_memory_operation;
+static MpuAddressRegionType regions[] = {
+	{.type = GLOBAL_MEMORY, .start = RAM_BASE, .size = RAM_SIZE,
+	 .mask = MPU_ADDRESS_REGION_MASK_ALL, .ops = &default_memory_operation},
+	{.type = READONLY_MEMORY, .start = ROM_BASE, .size = ROM_SIZE, .data = rom,
+	 .mask = MPU_ADDRESS_REGION_MASK_ALL, .ops = &default_memory_operation},
+};
+static MpuAddressMapType map = {.dynamic_map_num = 2U, .dynamic_map = regions};
 
 static const uint64 *device_clock;	/* the run's clock, for the clock device at DEVICE_ADDR + 4 */
 
@@ -243,6 +174,7 @@ static void init_core(TargetCoreType *core, uint32 pc)
 
 	memset(core, 0, sizeof(*core));
 	core->context.halt = &halt;
+	core->context.mpu = &map;
 	core->context.device = &test_device;
 	core->context.decode_cache = cache_owner.context.decode_cache;
 	core->context.exec_fast = TRUE;
@@ -295,7 +227,7 @@ static ThumbJitDiffStats run_pair(const char *name, const TargetCoreType *initia
 	thumb_jit_diff_reset();
 	thumb_invalidate_code(&cache_owner, ROM_BASE, ROM_SIZE);
 	thumb_jit_diff_set_enabled(FALSE);
-	active_ram = ram_a;
+	regions[0].data = active_ram = ram_a;
 	test_device.accessed = FALSE;
 	device_value = 0x13579BDFU;
 	device_writes = 0U;
@@ -304,7 +236,7 @@ static ThumbJitDiffStats run_pair(const char *name, const TargetCoreType *initia
 	dva = device_value;
 	dwa = device_writes;
 	thumb_jit_diff_set_enabled(TRUE);
-	active_ram = ram_b;
+	regions[0].data = active_ram = ram_b;
 	test_device.accessed = FALSE;
 	device_value = 0x13579BDFU;
 	device_writes = 0U;
@@ -1157,12 +1089,12 @@ static void persistent_call(PersistentPair *pair, const char *name, uint64 budge
 	uint64 xa = 0U, xb = 0U;
 
 	thumb_jit_diff_set_enabled(FALSE);
-	active_ram = ram_a; test_device.accessed = FALSE;
+	regions[0].data = active_ram = ram_a; test_device.accessed = FALSE;
 	device_value = 0x13579BDFU; device_writes = 0U;
 	device_clock = &pair->ca;
 	ea = thumb_execute_run(&pair->a, budget, &pair->ca, &xa);
 	thumb_jit_diff_set_enabled(TRUE);
-	active_ram = ram_b; test_device.accessed = FALSE;
+	regions[0].data = active_ram = ram_b; test_device.accessed = FALSE;
 	device_value = 0x13579BDFU; device_writes = 0U;
 	device_clock = &pair->cb;
 	eb = thumb_execute_run(&pair->b, budget, &pair->cb, &xb);

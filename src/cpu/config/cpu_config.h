@@ -14,6 +14,7 @@ typedef struct TargetCpuState {
 	std_bool initialized;	/* cpu_init() also runs at a host reset */
 	uint32 nvic_num_irq;
 	uint32 nvic_priority_bits;
+	uint32 mpu_regions;
 	uint32 pc_sample_used;
 	uint64 sampled_clocks;
 	uint64 halted_samples;

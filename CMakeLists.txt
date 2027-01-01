@@ -229,7 +229,7 @@ if(BUILD_TESTING)
   add_test(NAME cpu-thumb-fast COMMAND test_thumb_fast)
   if(ATHRILL_ENABLE_JIT)
     add_executable(test_stm32_jit_diff
-      test/cpu/test_stm32_jit_diff.c
+      test/cpu/test_stm32_jit_diff.c src/cpu/memory_window.c
       src/cpu/thumb_exec.c src/cpu/thumb_fast.c src/cpu/thumb_exec16.c src/cpu/thumb_exec32.c
       src/cpu/thumb_gen16.c src/cpu/thumb_gen32.c
       src/cpu/decoder/t32_decode16.c src/cpu/decoder/t32_decode32.c
@@ -538,6 +538,19 @@ if(BUILD_TESTING)
     foreach(t insn dp dp2 ls br mx sy dsp fpm fpa fpc exc)
       add_test(NAME insn-${t}-strict COMMAND ${STM32_TEST_SH} "${CMAKE_CURRENT_SOURCE_DIR}/test/insn/run.sh" $<TARGET_FILE:athrill3> ${t} strict)
       set_tests_properties(insn-${t}-strict PROPERTIES ENVIRONMENT "INSN_DEVICE_TREE=${STM32_TEST_DTB}")
+    endforeach()
+  endif()
+
+  find_program(STM32_ARM_GCC arm-none-eabi-gcc)
+  if(Python3_FOUND AND STM32_ARM_GCC)
+    set(mpu_modes fast strict)
+    if(ATHRILL_ENABLE_MULTI_INSTANCE)
+      list(APPEND mpu_modes snapshot)
+    endif()
+    foreach(mode IN LISTS mpu_modes)
+      add_test(NAME cpu-mpu-${mode} COMMAND Python3::Interpreter -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/insn/test_mpu.py" $<TARGET_FILE:athrill3>
+        "${STM32_ARM_GCC}" "${STM32_TEST_DTB}" ${mode})
     endforeach()
   endif()
 
